@@ -17,12 +17,14 @@
 1. Test the dev link on desktop and iPhone.
 2. Copy `dev/index.html` over `index.html` (same file, no edits needed: the save key and DEV tag switch on the URL).
 3. Add a version entry to `docs/CHANGELOG.md`.
-4. Commit as `Release vN`, tag it `vN`, push to `main`.
+4. Commit as `Release vN` and push to `main`. That commit is the checkpoint.
+   (Optional: tag it `vN` from your own PC. Claude's cloud sessions can't push tags.)
 5. GitHub Pages updates in about a minute. On iPhone, close and reopen the home-screen app if it shows the old version.
 
 ## Rolling back
-Every release is a git tag. To go back: copy `index.html` from the previous tag
-(`git checkout vN-1 -- index.html`), commit, push.
+Every release is a `Release vN` commit. To go back: find the previous one
+(`git log --oneline -- index.html`), restore it (`git checkout <commit> -- index.html`), commit, push.
+v1 is commit `8fb7234`.
 
 ## Why folders, not a git branch
 GitHub Pages ("deploy from branch") serves one branch. A separate `dev` branch would need a
