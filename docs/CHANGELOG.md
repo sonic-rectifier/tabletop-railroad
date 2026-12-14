@@ -3,7 +3,7 @@
 Release = root `index.html`. Dev = `dev/index.html`. See `RELEASING.md`.
 
 ## Dev (unreleased)
-- Nothing yet.
+- Starting a new layout while one is saved now asks first, since it deletes the saved one. (Menu by itself never deleted it: Continue saved layout brings it back.)
 
 ## v3 — 2026-12-14
 - Fix: the train stays parked in Build mode, but is removed when a track piece under the engine or any car is removed, rotated or replaced. Before, deleting its track left a floating train.
