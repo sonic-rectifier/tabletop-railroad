@@ -196,6 +196,12 @@ function buildMenu() {
 }
 $("startBtn").onclick = () => {
   const p = PLATFORMS.find(x => x.id === pickP), s = SCALES.find(x => x.id === pickS);
+  // Menu itself keeps the layout (Continue brings it back). Starting a new one overwrites it, so ask first.
+  const old = load();
+  if (old && old.grid.some(Boolean)) {
+    const op = PLATFORMS.find(x => x.id === old.platform), os = SCALES.find(x => x.id === old.scale);
+    if (!confirm(`Start a new layout?\n\nYour saved layout (${os ? os.name : ""}, ${op ? op.name : ""}) will be deleted. Tap Cancel, then "Continue saved layout" to keep it.`)) return;
+  }
   let cols = Math.floor(p.w * 12 / s.inch), rows = Math.floor(p.h * 12 / s.inch);
   if (innerHeight > innerWidth) [cols, rows] = [rows, cols]; // portrait phone: stand the table on end
   const seed = (Math.random() * 2 ** 31) | 0;
