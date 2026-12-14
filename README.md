@@ -4,6 +4,8 @@ A model railroad builder you play in a web browser. Works on iPhone, Android and
 
 **Play:** https://sonic-rectifier.github.io/tabletop-railroad/
 
+**Dev build (experiments, may break):** https://sonic-rectifier.github.io/tabletop-railroad/dev/
+
 ## How to play
 1. Pick a table: 4×8 plywood, 5×9 ping-pong table, or 6×12 basement.
 2. Pick a scale: O gauge (big three-rail) or HO (smaller, more track fits).
@@ -17,5 +19,6 @@ Your layout saves automatically in your browser on that device.
 Open the link in **Safari** → tap **Share** (square with the up arrow) → **Add to Home Screen** → **Add**.
 
 ## Files
-- `index.html` — the whole game (HTML + JavaScript, no dependencies)
+- `index.html` — the release build (HTML + JavaScript, no dependencies)
+- `dev/index.html` — the dev build, where new work happens. See `docs/RELEASING.md`.
 - `docs/` — design notes and change log
