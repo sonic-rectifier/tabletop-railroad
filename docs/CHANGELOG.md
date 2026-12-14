@@ -3,6 +3,7 @@
 Release = root `index.html`. Dev = `dev/index.html`. See `RELEASING.md`.
 
 ## Dev (unreleased)
+- 3D view: tap the 3D button in the top bar. Same layout and save as 2D; build, run and throw switches in 3D. Drag to turn, pinch or scroll to zoom, two fingers to pan. Cab button rides along in the engine. Three.js loads only when 3D is first opened; the choice is remembered.
 - Random landscape at game start (menu step 3, or pick Flat table): a river, a road along one edge with a road bridge, and mountains. Seeded, seed saved with the layout.
 - Track can cross the road free, bridge the river (+$10 HO / +$20 O) or cut through a mountain (+$8 / +$16). Houses, trees and stations only on open ground.
 - Zone tools: Residential, Business, Farming, Unzone. Free, tap or drag to paint. Marking only for now.

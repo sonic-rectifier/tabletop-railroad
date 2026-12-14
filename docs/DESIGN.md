@@ -29,3 +29,12 @@ The road runs the long way along one edge and bridges the river. About one mount
 Rules (guesses, open to change): track crosses the road free, needs a bridge over water (+10 × scale cost) and a rock cut through a mountain (+8 × scale cost).
 Nothing can go on the road bridge. Scenery and zones only on open ground. Laying track on a zoned square clears the zone.
 Zones are free and have no effect on money yet.
+
+## 3D view (dev, 2026-12-14)
+- `dev/view3d.js` renders the same `G` save in Three.js 0.170.0 (from cdn.jsdelivr.net via an import map). Loaded with dynamic `import()` only when the player taps 3D, so 2D stays light.
+- It reuses the 2D game's globals (G, train, tap, paintZone, tilePaths, pathPt, trailAt...). Game rules live only in index.html; view3d.js only draws and turns taps into `tap(x, y)`.
+- One grid square = 1 unit, grid x -> X, grid y -> Z. Low-poly boxes and cones, Lambert materials, ties and rails as InstancedMesh, one 1024 shadow map, pixel ratio capped at 1.5. Rebuilt on every `save()`.
+- Taps under 8 px movement build; drags orbit. With a zone tool, one-finger drag paints instead of orbiting.
+- Bridges: deck and piers under track on river squares. Rock cut: mountain squares with track show a flat rock bed instead of the peak.
+- Cab view: camera rides the front of the engine (run mode).
+- Custom models (Blender .glb, CC0 packs) can replace the box models later with GLTFLoader; not needed yet.

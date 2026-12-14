@@ -32,6 +32,8 @@
   #top button, #runbar button { background: #3a302a; color: inherit; border: 1px solid #5a4a3c; border-radius: 8px;
     padding: 6px 10px; font-size: 14px; }
   #wrap { flex: 1; position: relative; }
+  #v3 { position: absolute; inset: 0; display: none; }
+  #v3 canvas { position: absolute; }
   canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
   #msg { position: absolute; left: 50%; top: 10px; transform: translateX(-50%); background: rgba(0,0,0,.7);
     padding: 6px 12px; border-radius: 8px; font-size: 14px; pointer-events: none; opacity: 0; transition: opacity .3s;
@@ -51,6 +53,12 @@
   #runbar { display: none; gap: 8px; align-items: center; font-size: 14px; }
   #runbar input { flex: 1; }
 </style>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+} }
+</script>
 </head>
 <body>
 
@@ -68,15 +76,17 @@
   <div id="top">
     <span class="cash" id="cash">$0</span>
     <span class="info" id="info"></span>
+    <button id="viewBtn">3D</button>
     <button id="menuBtn">Menu</button>
   </div>
-  <div id="wrap"><canvas id="cv"></canvas><div id="msg"></div></div>
+  <div id="wrap"><canvas id="cv"></canvas><div id="v3"></div><div id="msg"></div></div>
   <div id="bottom">
     <div id="modes"><button id="buildBtn" class="on">🔨 Build</button><button id="runBtn">▶ Run</button></div>
     <div id="tools"></div>
     <div id="runbar">
       <button id="goBtn">⏸ Stop</button>
       <button id="revBtn">⇄ Reverse</button>
+      <button id="cabBtn" style="display:none">🎥 Cab</button>
       <span>Speed</span><input id="speed" type="range" min="1" max="10" value="4">
     </div>
   </div>
@@ -155,7 +165,7 @@ if (IS_DEV) {
     document.body.appendChild(b);
   });
 }
-function save() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(G)); } catch (e) {} }
+function save() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(G)); } catch (e) {} if (view3d && use3d) view3d.rebuild(); }
 function load() {
   try {
     const g = JSON.parse(localStorage.getItem(SAVE_KEY)); if (!g) return null;
@@ -623,7 +633,7 @@ function setMode(m) {
     if (train) train.running = true;
     flash(train ? "Tap a switch to throw it" : "Tap a piece of track to place the train");
   } else if (train) train.running = false;
-  updateRunBar(); resize();
+  updateRunBar(); resize(); if (view3d) view3d.setMode();
 }
 $("buildBtn").onclick = () => setMode("build");
 $("runBtn").onclick = () => setMode("run");
@@ -636,6 +646,7 @@ function startGame() {
   const p = PLATFORMS.find(x => x.id === G.platform), s = scale();
   $("info").textContent = `${s.name} · ${p.name}`;
   train = null; tool = "straight"; buildTools(); updateCash(); setMode("build");
+  if (use3d) show3d(true); else if (view3d) view3d.rebuild();
   flash("Tap a square to lay track");
 }
 
@@ -650,10 +661,33 @@ function frame(now) {
     }
     if (train) train.smoke = train.smoke.filter(p => (p.r += dt * .15, p.a -= dt * .5, p.a > 0));
     pops = pops.filter(p => (p.life -= dt * .6) > 0);
-    drawTable(); drawTrain(); drawPops();
+    if (use3d && view3d) view3d.frame(); else { drawTable(); drawTrain(); drawPops(); }
   }
   requestAnimationFrame(frame);
 }
+// ---------- 3D view ----------
+// Three.js loads only when the player first picks 3D, so the 2D game stays light.
+let view3d = null, use3d = false, loading3d = false;
+try { use3d = localStorage.getItem("ttrr_view") === "3d"; } catch (e) {}
+async function show3d(on) {
+  if (on && !view3d) {
+    if (loading3d) return; loading3d = true; flash("Loading 3D…");
+    try { view3d = (await import("./view3d.js")).create($("v3")); }
+    catch (e) { loading3d = false; use3d = false; flash("3D couldn't load. Staying in 2D."); console.error(e); return; }
+    loading3d = false;
+  }
+  use3d = on;
+  try { localStorage.setItem("ttrr_view", on ? "3d" : "2d"); } catch (e) {}
+  $("v3").style.display = on ? "block" : "none"; cv.style.display = on ? "none" : "block";
+  $("viewBtn").textContent = on ? "2D" : "3D";
+  $("cabBtn").style.display = on ? "" : "none";
+  if (on) { view3d.rebuild(); flash("Drag to turn, pinch to zoom, tap to build"); }
+  else if (view3d) view3d.setCab(false);
+}
+$("viewBtn").onclick = () => show3d(!use3d);
+$("cabBtn").onclick = () => { if (view3d && !view3d.setCab(!view3d.cab)) flash("Place the train first"); };
+$("menuBtn").addEventListener("click", () => { if (view3d) view3d.setCab(false); });
+
 buildMenu(); resize(); requestAnimationFrame(frame);
 </script>
 </body>

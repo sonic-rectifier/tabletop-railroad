@@ -15,7 +15,7 @@
 
 ## Promoting dev to release
 1. Test the dev link on desktop and iPhone.
-2. Copy `dev/index.html` over `index.html` (same file, no edits needed: the save key and DEV tag switch on the URL).
+2. Copy `dev/index.html` over `index.html` and `dev/view3d.js` over `view3d.js` (same files, no edits needed: the save key and DEV tag switch on the URL).
 3. Add a version entry to `docs/CHANGELOG.md`.
 4. Commit as `Release vN` and push to `main`. That commit is the checkpoint.
    (Optional: tag it `vN` from your own PC. Claude's cloud sessions can't push tags.)
