@@ -3,6 +3,9 @@
 Release = root `index.html`. Dev = `dev/index.html`. See `RELEASING.md`.
 
 ## Dev (unreleased)
+- Nothing yet.
+
+## v3 — 2026-12-14
 - Fix: the train stays parked in Build mode, but is removed when a track piece under the engine or any car is removed, rotated or replaced. Before, deleting its track left a floating train.
 
 ## v2 — 2026-12-14
