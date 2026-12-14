@@ -1,0 +1,492 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Tabletop Railroad</title>
+<meta name="claude:search" content="A model railroad building game for phones and desktop. Pick a table size and O gauge or HO scale, lay straight, curve, switch and crossing track on a grid, add houses, trees and stations, then run a steam train around the layout. A tabletop train-set sandbox in the style of a city-builder.">
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; background: #2b2420; color: #f3ead8;
+    font-family: -apple-system, system-ui, "Segoe UI", Roboto, sans-serif; overflow: hidden;
+    touch-action: none; user-select: none; -webkit-user-select: none; }
+  #menu { position: fixed; inset: 0; overflow-y: auto; padding: 24px 16px calc(24px + env(safe-area-inset-bottom));
+    display: flex; flex-direction: column; align-items: center; gap: 14px; touch-action: pan-y; }
+  #menu h1 { margin: 8px 0 0; font-size: 28px; letter-spacing: .5px; }
+  #menu p.sub { margin: 0 0 6px; opacity: .75; text-align: center; max-width: 420px; }
+  .group { width: 100%; max-width: 440px; }
+  .group h2 { font-size: 15px; text-transform: uppercase; letter-spacing: 1px; opacity: .7; margin: 10px 0 6px; }
+  .opt { display: block; width: 100%; text-align: left; padding: 12px 14px; margin: 6px 0; border-radius: 10px;
+    border: 2px solid #5a4a3c; background: #3a302a; color: inherit; font-size: 16px; }
+  .opt small { display: block; opacity: .7; font-size: 13px; margin-top: 2px; }
+  .opt.sel { border-color: #f0b44c; background: #4a3b2c; }
+  .big { width: 100%; max-width: 440px; padding: 14px; font-size: 18px; font-weight: 600; border-radius: 12px;
+    border: 0; background: #f0b44c; color: #2b2420; margin-top: 8px; }
+  .big.alt { background: #5a4a3c; color: #f3ead8; }
+  #game { position: fixed; inset: 0; display: none; flex-direction: column; }
+  #top { display: flex; align-items: center; gap: 8px; padding: calc(6px + env(safe-area-inset-top)) 10px 6px;
+    background: #1e1916; font-size: 15px; }
+  #top .cash { font-weight: 700; color: #9be37a; min-width: 70px; }
+  #top .info { flex: 1; opacity: .8; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #top button, #runbar button { background: #3a302a; color: inherit; border: 1px solid #5a4a3c; border-radius: 8px;
+    padding: 6px 10px; font-size: 14px; }
+  #wrap { flex: 1; position: relative; }
+  canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  #msg { position: absolute; left: 50%; top: 10px; transform: translateX(-50%); background: rgba(0,0,0,.7);
+    padding: 6px 12px; border-radius: 8px; font-size: 14px; pointer-events: none; opacity: 0; transition: opacity .3s;
+    white-space: nowrap; }
+  #bottom { background: #1e1916; padding: 6px 6px calc(6px + env(safe-area-inset-bottom)); }
+  #modes { display: flex; gap: 6px; margin-bottom: 6px; }
+  #modes button { flex: 1; padding: 9px; font-size: 15px; font-weight: 600; border-radius: 8px; border: 0;
+    background: #3a302a; color: inherit; }
+  #modes button.on { background: #f0b44c; color: #2b2420; }
+  #tools { display: flex; gap: 6px; overflow-x: auto; touch-action: pan-x; scrollbar-width: none; }
+  #tools::-webkit-scrollbar { display: none; }
+  .tool { flex: 0 0 auto; width: 64px; padding: 4px 2px; border-radius: 8px; border: 2px solid transparent;
+    background: #3a302a; color: inherit; font-size: 11px; display: flex; flex-direction: column; align-items: center; }
+  .tool canvas { position: static; width: 40px; height: 40px; }
+  .tool.sel { border-color: #f0b44c; }
+  .tool .price { opacity: .7; }
+  #runbar { display: none; gap: 8px; align-items: center; font-size: 14px; }
+  #runbar input { flex: 1; }
+</style>
+</head>
+<body>
+
+<div id="menu">
+  <h1>🚂 Tabletop Railroad</h1>
+  <p class="sub">Pick a table, pick a scale, lay your track and run your train.</p>
+  <div class="group" id="platforms"><h2>1. Platform</h2></div>
+  <div class="group" id="scales"><h2>2. Scale</h2></div>
+  <button class="big" id="startBtn">Start building</button>
+  <button class="big alt" id="contBtn" style="display:none">Continue saved layout</button>
+</div>
+
+<div id="game">
+  <div id="top">
+    <span class="cash" id="cash">$0</span>
+    <span class="info" id="info"></span>
+    <button id="menuBtn">Menu</button>
+  </div>
+  <div id="wrap"><canvas id="cv"></canvas><div id="msg"></div></div>
+  <div id="bottom">
+    <div id="modes"><button id="buildBtn" class="on">🔨 Build</button><button id="runBtn">▶ Run</button></div>
+    <div id="tools"></div>
+    <div id="runbar">
+      <button id="goBtn">⏸ Stop</button>
+      <button id="revBtn">⇄ Reverse</button>
+      <span>Speed</span><input id="speed" type="range" min="1" max="10" value="4">
+    </div>
+  </div>
+</div>
+
+<script>
+"use strict";
+// ---------- Data ----------
+// Guess: one grid square = one track section. O gauge squares are 12", HO squares are 8".
+// That's an abstraction (real O curves are much bigger), but it keeps the trade-off: HO fits more railroad on the same table.
+const PLATFORMS = [
+  { id: "4x8", name: "4 × 8 ft sheet of plywood", note: "The classic starter layout", w: 8, h: 4 },
+  { id: "5x9", name: "5 × 9 ft ping-pong table", note: "Every basement had one", w: 9, h: 5 },
+  { id: "6x12", name: "6 × 12 ft basement layout", note: "Room for a real empire", w: 12, h: 6 },
+];
+const SCALES = [
+  { id: "O", name: "O gauge", note: "Big three-rail trains. Fewer squares, heavier price tag.", inch: 12, cost: 2, startCash: 600 },
+  { id: "HO", name: "HO scale", note: "Smaller two-rail trains. More track fits on the table.", inch: 8, cost: 1, startCash: 400 },
+];
+const N = 0, E = 1, S = 2, W = 3;
+const DX = [0, 1, 0, -1], DY = [-1, 0, 1, 0];
+const opp = e => (e + 2) % 4;
+// Base piece paths (pairs of edges), rotated by rot.
+const PIECES = {
+  straight: { name: "Straight", price: 5, paths: [[N, S]] },
+  curve:    { name: "Curve",    price: 5, paths: [[S, E]] },
+  switchR:  { name: "Switch R", price: 20, paths: [[S, N], [S, E]], sw: true },
+  switchL:  { name: "Switch L", price: 20, paths: [[S, N], [S, W]], sw: true },
+  cross:    { name: "Crossing", price: 12, paths: [[N, S], [E, W]] },
+};
+const SCENERY = {
+  tree:    { name: "Tree",    price: 1 },
+  house:   { name: "House",   price: 8 },
+  station: { name: "Station", price: 25 },
+};
+const TOOLS = ["straight", "curve", "switchR", "switchL", "cross", "tree", "house", "station", "erase"];
+
+// ---------- State ----------
+let G = null;          // saved game: {platform, scale, cols, rows, cash, grid:[{t, r, st}|null]}
+let tool = "straight";
+let mode = "build";
+let train = null;      // {cur:{cx,cy,a,b,t}, dist, trail:[{x,y,d,s}], running, stopped}
+let speed = 4;
+let pops = [];         // floating "+$" texts
+const cv = document.getElementById("cv"), ctx = cv.getContext("2d");
+let cell = 40, ox = 0, oy = 0, dpr = 1;
+
+const $ = id => document.getElementById(id);
+function save() { try { localStorage.setItem("ttrr_save", JSON.stringify(G)); } catch (e) {} }
+function load() { try { return JSON.parse(localStorage.getItem("ttrr_save")); } catch (e) { return null; } }
+const scale = () => SCALES.find(s => s.id === G.scale);
+const priceOf = t => (PIECES[t] ? PIECES[t].price * scale().cost : SCENERY[t].price * scale().cost);
+const at = (x, y) => (x < 0 || y < 0 || x >= G.cols || y >= G.rows) ? null : G.grid[y * G.cols + x];
+
+// ---------- Menu ----------
+let pickP = PLATFORMS[0].id, pickS = SCALES[0].id;
+function buildMenu() {
+  const mk = (list, host, get, set) => list.forEach(o => {
+    const b = document.createElement("button");
+    b.className = "opt"; b.innerHTML = `${o.name}<small>${o.note}</small>`;
+    b.onclick = () => { set(o.id); [...host.querySelectorAll(".opt")].forEach(x => x.classList.remove("sel")); b.classList.add("sel"); };
+    if (get() === o.id) b.classList.add("sel");
+    host.appendChild(b);
+  });
+  mk(PLATFORMS, $("platforms"), () => pickP, v => pickP = v);
+  mk(SCALES, $("scales"), () => pickS, v => pickS = v);
+  if (load()) $("contBtn").style.display = "block";
+}
+$("startBtn").onclick = () => {
+  const p = PLATFORMS.find(x => x.id === pickP), s = SCALES.find(x => x.id === pickS);
+  let cols = Math.floor(p.w * 12 / s.inch), rows = Math.floor(p.h * 12 / s.inch);
+  if (innerHeight > innerWidth) [cols, rows] = [rows, cols]; // portrait phone: stand the table on end
+  G = { platform: p.id, scale: s.id, cols, rows, cash: s.startCash, grid: new Array(cols * rows).fill(null) };
+  save(); startGame();
+};
+$("contBtn").onclick = () => { G = load(); startGame(); };
+$("menuBtn").onclick = () => { train = null; $("game").style.display = "none"; $("menu").style.display = "flex"; $("contBtn").style.display = "block"; };
+
+// ---------- Geometry ----------
+function edgePt(e, s) { return [[s / 2, 0], [s, s / 2], [s / 2, s], [0, s / 2]][e]; }
+// point along path a->b at t (0..1), in cell-local coords of size s
+function pathPt(a, b, t, s) {
+  if (opp(a) === b) {
+    const [x1, y1] = edgePt(a, s), [x2, y2] = edgePt(b, s);
+    return [x1 + (x2 - x1) * t, y1 + (y2 - y1) * t];
+  }
+  const cx = (a === E || b === E) ? s : 0, cy = (a === S || b === S) ? s : 0;
+  const [ax, ay] = edgePt(a, s), [bx, by] = edgePt(b, s);
+  const a0 = Math.atan2(ay - cy, ax - cx); let a1 = Math.atan2(by - cy, bx - cx);
+  let d = a1 - a0; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI;
+  const an = a0 + d * t, r = s / 2;
+  return [cx + Math.cos(an) * r, cy + Math.sin(an) * r];
+}
+const pathLen = (a, b) => opp(a) === b ? 1 : Math.PI / 4; // in cell units
+function tilePaths(tile) { return PIECES[tile.t].paths.map(([p, q]) => [(p + tile.r) % 4, (q + tile.r) % 4]); }
+// which exit edge given entry edge, or -1
+function exitFor(tile, entry) {
+  if (!tile || !PIECES[tile.t]) return -1;
+  const ps = tilePaths(tile), c = [];
+  ps.forEach(([p, q], i) => { if (p === entry) c.push([q, i]); else if (q === entry) c.push([p, i]); });
+  if (!c.length) return -1;
+  if (c.length === 1) return c[0][0];
+  return c.find(([, i]) => i === (tile.st || 0))[0];
+}
+
+// ---------- Layout / resize ----------
+function resize() {
+  dpr = window.devicePixelRatio || 1;
+  const r = $("wrap").getBoundingClientRect();
+  cv.width = r.width * dpr; cv.height = r.height * dpr;
+  if (!G) return;
+  const pad = 14;
+  cell = Math.floor(Math.min((r.width - pad * 2) / G.cols, (r.height - pad * 2) / G.rows));
+  ox = Math.floor((r.width - cell * G.cols) / 2); oy = Math.floor((r.height - cell * G.rows) / 2);
+}
+addEventListener("resize", () => { resize(); });
+
+// ---------- Drawing ----------
+const C = { ballast: "#8d8478", tie: "#5b3b22", rail: "#c9c9c9", center: "#9a9a9a" };
+function drawTrack(g, tile, s, dim) {
+  const sc = G ? G.scale : "O";
+  const gauge = s * (sc === "O" ? 0.15 : 0.11);
+  const ps = tilePaths(tile);
+  const order = PIECES[tile.t].sw ? [1 - (tile.st || 0), tile.st || 0] : ps.map((_, i) => i);
+  for (const i of order) {
+    const [a, b] = ps[i];
+    const inactive = PIECES[tile.t].sw && i !== (tile.st || 0);
+    const n = 14, pts = [];
+    for (let k = 0; k <= n; k++) pts.push(pathPt(a, b, k / n, s));
+    g.globalAlpha = dim ? 0.5 : 1;
+    // ballast
+    g.strokeStyle = C.ballast; g.lineWidth = gauge * 3.2; g.lineCap = "butt"; stroke(g, pts);
+    // ties
+    g.strokeStyle = C.tie; g.lineWidth = Math.max(1.5, s * 0.06);
+    const ties = Math.round(pathLen(a, b) * 6);
+    for (let k = 0; k < ties; k++) {
+      const t = (k + 0.5) / ties, p = pathPt(a, b, t, s), q = pathPt(a, b, Math.min(1, t + 0.01), s);
+      const ang = Math.atan2(q[1] - p[1], q[0] - p[0]) + Math.PI / 2, L = gauge * 1.45;
+      g.beginPath(); g.moveTo(p[0] - Math.cos(ang) * L, p[1] - Math.sin(ang) * L);
+      g.lineTo(p[0] + Math.cos(ang) * L, p[1] + Math.sin(ang) * L); g.stroke();
+    }
+    // rails
+    g.globalAlpha = dim ? 0.5 : (inactive ? 0.45 : 1);
+    g.strokeStyle = C.rail; g.lineWidth = Math.max(1, s * 0.03);
+    for (const off of [-gauge, gauge]) stroke(g, offset(pts, off));
+    if (sc === "O") { g.strokeStyle = C.center; stroke(g, pts); } // the third rail
+    g.globalAlpha = 1;
+  }
+  if (PIECES[tile.t].sw) { // switch lamp at the trunk end
+    const [p] = ps[0], [ex, ey] = edgePt(p, s);
+    const lx = ex + (s / 2 - ex) * 0.35, ly = ey + (s / 2 - ey) * 0.35;
+    g.fillStyle = (tile.st || 0) ? "#f0b44c" : "#6fdc6f";
+    g.beginPath(); g.arc(lx + (p % 2 ? 0 : s * 0.22), ly + (p % 2 ? s * 0.22 : 0), s * 0.07, 0, 7); g.fill();
+  }
+}
+function stroke(g, pts) { g.beginPath(); pts.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.stroke(); }
+function offset(pts, d) {
+  return pts.map((p, i) => {
+    const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)];
+    const ang = Math.atan2(b[1] - a[1], b[0] - a[0]) + Math.PI / 2;
+    return [p[0] + Math.cos(ang) * d, p[1] + Math.sin(ang) * d];
+  });
+}
+function drawScenery(g, t, s) {
+  if (t === "tree") {
+    for (const [x, y, r] of [[.35, .4, .22], [.65, .6, .2], [.62, .3, .14]]) {
+      g.fillStyle = "#1f5a24"; g.beginPath(); g.arc(x * s, y * s, r * s, 0, 7); g.fill();
+      g.fillStyle = "#2f7a33"; g.beginPath(); g.arc(x * s - r * s * .25, y * s - r * s * .25, r * s * .6, 0, 7); g.fill();
+    }
+  } else if (t === "house") {
+    g.fillStyle = "#e9dcc0"; g.fillRect(s * .2, s * .3, s * .6, s * .5);
+    g.fillStyle = "#a33b2b"; g.beginPath(); g.moveTo(s * .12, s * .34); g.lineTo(s * .5, s * .1); g.lineTo(s * .88, s * .34); g.fill();
+    g.fillStyle = "#5b3b22"; g.fillRect(s * .44, s * .56, s * .14, s * .24);
+    g.fillStyle = "#7fb7e0"; g.fillRect(s * .26, s * .42, s * .12, s * .1); g.fillRect(s * .62, s * .42, s * .12, s * .1);
+  } else if (t === "station") {
+    g.fillStyle = "#9a9a9a"; g.fillRect(s * .05, s * .62, s * .9, s * .2);
+    g.fillStyle = "#c8a46a"; g.fillRect(s * .15, s * .28, s * .7, s * .36);
+    g.fillStyle = "#3e5f8a"; g.fillRect(s * .08, s * .18, s * .84, s * .13);
+    g.fillStyle = "#fff"; g.font = `bold ${Math.round(s * .1)}px sans-serif`; g.textAlign = "center";
+    g.fillText("STATION", s * .5, s * .28);
+    g.fillStyle = "#5b3b22"; g.fillRect(s * .44, s * .42, s * .12, s * .22);
+  }
+}
+function drawTable() {
+  const g = ctx;
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.fillStyle = "#2b2420"; g.fillRect(0, 0, cv.width, cv.height);
+  // table edge (wood) + grass top
+  g.fillStyle = "#6b4a2e"; g.fillRect(ox - 8, oy - 8, cell * G.cols + 16, cell * G.rows + 16);
+  g.fillStyle = "#4f7a3a"; g.fillRect(ox, oy, cell * G.cols, cell * G.rows);
+  if (mode === "build") {
+    g.strokeStyle = "rgba(255,255,255,.12)"; g.lineWidth = 1;
+    for (let x = 0; x <= G.cols; x++) { g.beginPath(); g.moveTo(ox + x * cell + .5, oy); g.lineTo(ox + x * cell + .5, oy + G.rows * cell); g.stroke(); }
+    for (let y = 0; y <= G.rows; y++) { g.beginPath(); g.moveTo(ox, oy + y * cell + .5); g.lineTo(ox + G.cols * cell, oy + y * cell + .5); g.stroke(); }
+  }
+  for (let y = 0; y < G.rows; y++) for (let x = 0; x < G.cols; x++) {
+    const tile = at(x, y); if (!tile) continue;
+    g.save(); g.translate(ox + x * cell, oy + y * cell);
+    if (PIECES[tile.t]) drawTrack(g, tile, cell); else drawScenery(g, tile.t, cell);
+    g.restore();
+  }
+}
+function drawTrain() {
+  if (!train) return;
+  const g = ctx, carLen = 0.72, gap = 0.82, cars = 5;
+  for (let i = cars - 1; i >= 0; i--) {
+    const d = train.dist - i * gap;
+    const p1 = trailAt(d), p2 = trailAt(d - carLen);
+    if (!p1 || !p2) continue;
+    const x = (p1.x + p2.x) / 2, y = (p1.y + p2.y) / 2, ang = Math.atan2(p1.y - p2.y, p1.x - p2.x);
+    g.save(); g.translate(ox + x * cell, oy + y * cell); g.rotate(ang);
+    const L = carLen * cell, Wd = cell * (G.scale === "O" ? 0.42 : 0.34);
+    g.fillStyle = "rgba(0,0,0,.3)"; g.fillRect(-L / 2 + 2, -Wd / 2 + 3, L, Wd);
+    if (i === 0) {
+      g.fillStyle = "#222"; g.fillRect(-L / 2, -Wd / 2, L, Wd);
+      g.fillStyle = "#b8322a"; g.fillRect(-L / 2, -Wd / 2 + Wd * .4, L, Wd * .2);
+      g.fillStyle = "#444"; g.fillRect(-L / 2, -Wd / 2, L * .3, Wd);       // cab
+      g.fillStyle = "#666"; g.beginPath(); g.arc(L * .28, 0, Wd * .16, 0, 7); g.fill(); // stack
+      g.fillStyle = "#ffe680"; g.beginPath(); g.arc(L / 2 - 2, 0, Wd * .12, 0, 7); g.fill(); // headlight
+    } else {
+      const cols = ["#8a3324", "#2d5a8a", "#c79a2a", "#3f6e3a", "#7a4a8a"];
+      g.fillStyle = cols[(i - 1) % cols.length]; g.fillRect(-L / 2, -Wd / 2, L, Wd);
+      g.strokeStyle = "rgba(0,0,0,.4)"; g.lineWidth = 1; g.strokeRect(-L / 2, -Wd / 2, L, Wd);
+    }
+    g.restore();
+  }
+  // smoke puffs
+  for (const p of train.smoke) {
+    g.fillStyle = `rgba(230,230,230,${p.a})`;
+    g.beginPath(); g.arc(ox + p.x * cell, oy + p.y * cell, p.r * cell, 0, 7); g.fill();
+  }
+}
+function drawPops() {
+  const g = ctx; g.textAlign = "center"; g.font = "bold 16px sans-serif";
+  for (const p of pops) { g.fillStyle = `rgba(155,227,122,${p.life})`; g.fillText(p.text, ox + p.x * cell, oy + p.y * cell - (1 - p.life) * 30); }
+}
+
+// ---------- Train sim ----------
+function curPos(c) { const [x, y] = pathPt(c.a, c.b, c.t, 1); return { x: c.cx + x, y: c.cy + y }; }
+function trailAt(d) {
+  const tr = train.trail; if (!tr.length || d < tr[0].d) return null;
+  for (let i = tr.length - 1; i >= 0; i--) if (tr[i].d <= d) return tr[i];
+  return null;
+}
+// advance cursor by distance (cell units). returns false at dead end.
+function step(dist) {
+  const c = train.cur;
+  while (dist > 0) {
+    const L = pathLen(c.a, c.b), left = (1 - c.t) * L;
+    if (dist < left) { c.t += dist / L; train.dist += dist; dist = 0; break; }
+    train.dist += left; dist -= left;
+    const nx = c.cx + DX[c.b], ny = c.cy + DY[c.b], entry = opp(c.b), ex = exitFor(at(nx, ny), entry);
+    if (ex < 0) { c.t = 1; pushTrail(); return false; }
+    c.cx = nx; c.cy = ny; c.a = entry; c.b = ex; c.t = 0;
+    pushTrail(); onEnterCell(nx, ny);
+  }
+  pushTrail();
+  return true;
+}
+function pushTrail() {
+  const p = curPos(train.cur), c = train.cur;
+  train.trail.push({ x: p.x, y: p.y, d: train.dist, s: { cx: c.cx, cy: c.cy, a: c.a, b: c.b, t: c.t } });
+  while (train.trail.length > 2 && train.trail[1].d < train.dist - 6) train.trail.shift();
+}
+function trainLength() { return 4 * 0.82 + 0.72; }
+function placeTrain(x, y) {
+  const tile = at(x, y); if (!tile || !PIECES[tile.t]) return false;
+  const [a, b] = tilePaths(tile)[PIECES[tile.t].sw ? (tile.st || 0) : 0];
+  train = { cur: { cx: x, cy: y, a, b, t: 0 }, dist: 0, trail: [], running: true, smoke: [], paidAt: {} };
+  pushTrail();
+  // pre-roll so the whole train sits on the track
+  let moved = 0; while (moved < trainLength()) { if (!step(0.05)) break; moved += 0.05; }
+  return true;
+}
+function reverseTrain() {
+  if (!train) return;
+  const tail = trailAt(train.dist - trainLength()) || train.trail[0];
+  const keep = train.trail.filter(p => p.d >= tail.d), D = train.dist;
+  train.trail = keep.reverse().map(p => ({ x: p.x, y: p.y, d: D - p.d, s: { ...p.s, a: p.s.b, b: p.s.a, t: 1 - p.s.t } }));
+  train.dist = train.trail[train.trail.length - 1].d;
+  train.cur = { ...train.trail[train.trail.length - 1].s };
+  train.running = true; updateRunBar();
+}
+function onEnterCell(x, y) {
+  // Guess at a "sim" loop: each square earns $1; passing a station earns $5 + $2 per house within 2 squares of it.
+  G.cash += 1;
+  for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+    const t = at(x + dx, y + dy);
+    if (t && t.t === "station") {
+      const key = (x + dx) + "," + (y + dy), now = performance.now();
+      if (now - (train.paidAt[key] || -1e9) < 4000) continue;
+      train.paidAt[key] = now;
+      let houses = 0;
+      for (let j = -2; j <= 2; j++) for (let i = -2; i <= 2; i++) { const h = at(x + dx + i, y + dy + j); if (h && h.t === "house") houses++; }
+      const pay = 5 + houses * 2; G.cash += pay;
+      pops.push({ x: x + dx + .5, y: y + dy + .3, text: `+$${pay}`, life: 1 });
+    }
+  }
+  updateCash();
+}
+function trainValid() {
+  if (!train) return false;
+  const c = train.cur, tile = at(c.cx, c.cy);
+  return !!(tile && PIECES[tile.t] && tilePaths(tile).some(([p, q]) => (p === c.a && q === c.b) || (p === c.b && q === c.a)));
+}
+
+// ---------- Input ----------
+let down = null;
+cv.addEventListener("pointerdown", e => { down = { x: e.clientX, y: e.clientY }; });
+cv.addEventListener("pointerup", e => {
+  if (!down || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 12) { down = null; return; }
+  down = null;
+  const r = cv.getBoundingClientRect();
+  const x = Math.floor((e.clientX - r.left - ox) / cell), y = Math.floor((e.clientY - r.top - oy) / cell);
+  if (x < 0 || y < 0 || x >= G.cols || y >= G.rows) return;
+  tap(x, y);
+});
+function tap(x, y) {
+  const i = y * G.cols + x, cur = G.grid[i];
+  if (mode === "run") {
+    if (cur && PIECES[cur.t] && PIECES[cur.t].sw) { cur.st = 1 - (cur.st || 0); save(); return; }
+    if (cur && PIECES[cur.t]) { placeTrain(x, y); updateRunBar(); flash("All aboard! Tap a switch to throw it."); }
+    else if (!train) flash("Tap a piece of track to place the train");
+    return;
+  }
+  if (tool === "erase") {
+    if (cur) { G.cash += Math.floor(priceOf(cur.t) / 2); G.grid[i] = null; save(); updateCash(); }
+    return;
+  }
+  if (cur && cur.t === tool) { cur.r = (cur.r + 1) % 4; save(); return; } // tap same piece again = rotate
+  const price = priceOf(tool) - (cur ? Math.floor(priceOf(cur.t) / 2) : 0);
+  if (G.cash < price) { flash("Not enough money. Run the train to earn more."); return; }
+  G.cash -= price;
+  G.grid[i] = { t: tool, r: cur && PIECES[cur.t] && PIECES[tool] ? cur.r : bestRot(x, y, tool), st: 0 };
+  save(); updateCash();
+}
+// pick the rotation that connects to the most neighbouring track
+function bestRot(x, y, t) {
+  if (!PIECES[t]) return 0;
+  let best = 0, bestScore = -1;
+  for (let r = 0; r < 4; r++) {
+    const edges = new Set(); PIECES[t].paths.forEach(([p, q]) => { edges.add((p + r) % 4); edges.add((q + r) % 4); });
+    let sc = 0;
+    edges.forEach(e => { const n = at(x + DX[e], y + DY[e]); if (n && PIECES[n.t] && tilePaths(n).some(([p, q]) => p === opp(e) || q === opp(e))) sc++; });
+    if (sc > bestScore) { bestScore = sc; best = r; }
+  }
+  return best;
+}
+let flashT = 0;
+function flash(t) { const m = $("msg"); m.textContent = t; m.style.opacity = 1; clearTimeout(flashT); flashT = setTimeout(() => m.style.opacity = 0, 2200); }
+
+// ---------- UI ----------
+function buildTools() {
+  const host = $("tools"); host.innerHTML = "";
+  for (const t of TOOLS) {
+    const b = document.createElement("button"); b.className = "tool" + (t === tool ? " sel" : "");
+    const c = document.createElement("canvas"); c.width = c.height = 80; const g = c.getContext("2d");
+    if (PIECES[t]) { g.fillStyle = "#4f7a3a"; g.fillRect(0, 0, 80, 80); drawTrack(g, { t, r: 0, st: 0 }, 80); }
+    else if (SCENERY[t]) { g.fillStyle = "#4f7a3a"; g.fillRect(0, 0, 80, 80); drawScenery(g, t, 80); }
+    else { g.font = "48px sans-serif"; g.textAlign = "center"; g.fillText("🗑", 40, 58); }
+    const name = PIECES[t] ? PIECES[t].name : SCENERY[t] ? SCENERY[t].name : "Remove";
+    const price = t === "erase" ? "½ back" : "$" + priceOf(t);
+    b.appendChild(c); b.insertAdjacentHTML("beforeend", `<span>${name}</span><span class="price">${price}</span>`);
+    b.onclick = () => { tool = t; buildTools(); flash(t === "erase" ? "Tap a square to remove it" : "Tap to place. Tap it again to rotate."); };
+    host.appendChild(b);
+  }
+}
+function updateCash() { $("cash").textContent = "$" + G.cash; }
+function updateRunBar() { $("goBtn").textContent = train && train.running ? "⏸ Stop" : "▶ Go"; }
+function setMode(m) {
+  mode = m;
+  $("buildBtn").classList.toggle("on", m === "build"); $("runBtn").classList.toggle("on", m === "run");
+  $("tools").style.display = m === "build" ? "flex" : "none";
+  $("runbar").style.display = m === "run" ? "flex" : "none";
+  if (m === "run") {
+    if (train && !trainValid()) train = null;
+    if (train) train.running = true;
+    flash(train ? "Tap a switch to throw it" : "Tap a piece of track to place the train");
+  } else if (train) train.running = false;
+  updateRunBar(); resize();
+}
+$("buildBtn").onclick = () => setMode("build");
+$("runBtn").onclick = () => setMode("run");
+$("goBtn").onclick = () => { if (train) { train.running = !train.running; updateRunBar(); } };
+$("revBtn").onclick = reverseTrain;
+$("speed").oninput = e => speed = +e.target.value;
+
+function startGame() {
+  $("menu").style.display = "none"; $("game").style.display = "flex";
+  const p = PLATFORMS.find(x => x.id === G.platform), s = scale();
+  $("info").textContent = `${s.name} · ${p.name}`;
+  train = null; tool = "straight"; buildTools(); updateCash(); setMode("build");
+  flash("Tap a square to lay track");
+}
+
+// ---------- Loop ----------
+let last = performance.now();
+function frame(now) {
+  const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  if (G && $("game").style.display !== "none") {
+    if (train && train.running && mode === "run") {
+      if (!step(speed * 0.35 * dt)) { train.running = false; updateRunBar(); flash("End of track. Tap Reverse."); }
+      if (Math.random() < dt * 8) { const p = curPos(train.cur); train.smoke.push({ x: p.x, y: p.y, r: .06, a: .6 }); }
+    }
+    if (train) train.smoke = train.smoke.filter(p => (p.r += dt * .15, p.a -= dt * .5, p.a > 0));
+    pops = pops.filter(p => (p.life -= dt * .6) > 0);
+    drawTable(); drawTrain(); drawPops();
+  }
+  requestAnimationFrame(frame);
+}
+buildMenu(); resize(); requestAnimationFrame(frame);
+</script>
+</body>
+</html>
