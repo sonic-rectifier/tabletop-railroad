@@ -561,6 +561,19 @@ function tap(x, y) {
     else if (!train) flash("Tap a piece of track to place the train");
     return;
   }
+  // The train stays parked while you build, but is removed if the track under the engine or any car changes.
+  const before = JSON.stringify(cur || null), under = trainCells().has(i);
+  try { buildAt(x, y, i, cur, ter); }
+  finally { if (under && JSON.stringify(G.grid[i] || null) !== before) { train = null; flash("Train removed: its track changed"); } }
+}
+function trainCells() {
+  const cells = new Set(); if (!train) return cells;
+  const tail = train.dist - trainLength() - 0.1;
+  cells.add(train.cur.cy * G.cols + train.cur.cx);
+  for (const p of train.trail) if (p.d >= tail) cells.add(p.s.cy * G.cols + p.s.cx);
+  return cells;
+}
+function buildAt(x, y, i, cur, ter) {
   const paid = t => t.p != null ? t.p : priceOf(t.t); // older saves didn't record what was paid
   if (tool === "erase") {
     if (cur) { G.cash += Math.floor(paid(cur) / 2); G.grid[i] = null; save(); updateCash(); }

@@ -3,7 +3,7 @@
 Release = root `index.html`. Dev = `dev/index.html`. See `RELEASING.md`.
 
 ## Dev (unreleased)
-- Nothing yet.
+- Fix: the train stays parked in Build mode, but is removed when a track piece under the engine or any car is removed, rotated or replaced. Before, deleting its track left a floating train.
 
 ## v2 — 2026-12-14
 - 3D view: tap the 3D button in the top bar. Same layout and save as 2D; build, run and throw switches in 3D. Drag to turn, pinch or scroll to zoom, two fingers to pan. Cab button rides along in the engine. Three.js loads only when 3D is first opened; the choice is remembered.
