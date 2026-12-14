@@ -32,6 +32,8 @@
   #top button, #runbar button { background: #3a302a; color: inherit; border: 1px solid #5a4a3c; border-radius: 8px;
     padding: 6px 10px; font-size: 14px; }
   #wrap { flex: 1; position: relative; }
+  #v3 { position: absolute; inset: 0; display: none; }
+  #v3 canvas { position: absolute; }
   canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
   #msg { position: absolute; left: 50%; top: 10px; transform: translateX(-50%); background: rgba(0,0,0,.7);
     padding: 6px 12px; border-radius: 8px; font-size: 14px; pointer-events: none; opacity: 0; transition: opacity .3s;
@@ -51,6 +53,12 @@
   #runbar { display: none; gap: 8px; align-items: center; font-size: 14px; }
   #runbar input { flex: 1; }
 </style>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+} }
+</script>
 </head>
 <body>
 
@@ -59,6 +67,7 @@
   <p class="sub">Pick a table, pick a scale, lay your track and run your train.</p>
   <div class="group" id="platforms"><h2>1. Platform</h2></div>
   <div class="group" id="scales"><h2>2. Scale</h2></div>
+  <div class="group" id="landscapes"><h2>3. Landscape</h2></div>
   <button class="big" id="startBtn">Start building</button>
   <button class="big alt" id="contBtn" style="display:none">Continue saved layout</button>
 </div>
@@ -67,15 +76,17 @@
   <div id="top">
     <span class="cash" id="cash">$0</span>
     <span class="info" id="info"></span>
+    <button id="viewBtn">3D</button>
     <button id="menuBtn">Menu</button>
   </div>
-  <div id="wrap"><canvas id="cv"></canvas><div id="msg"></div></div>
+  <div id="wrap"><canvas id="cv"></canvas><div id="v3"></div><div id="msg"></div></div>
   <div id="bottom">
     <div id="modes"><button id="buildBtn" class="on">🔨 Build</button><button id="runBtn">▶ Run</button></div>
     <div id="tools"></div>
     <div id="runbar">
       <button id="goBtn">⏸ Stop</button>
       <button id="revBtn">⇄ Reverse</button>
+      <button id="cabBtn" style="display:none">🎥 Cab</button>
       <span>Speed</span><input id="speed" type="range" min="1" max="10" value="4">
     </div>
   </div>
@@ -111,10 +122,26 @@ const SCENERY = {
   house:   { name: "House",   price: 8 },
   station: { name: "Station", price: 25 },
 };
-const TOOLS = ["straight", "curve", "switchR", "switchL", "cross", "tree", "house", "station", "erase"];
+// Zones are only marked for now. Stored per cell in G.zones so a later 3D build can grow them on its own.
+const ZONES = {
+  res:  { name: "Residential", color: "#ff9a76", letter: "R" },
+  biz:  { name: "Business",    color: "#5aa9ff", letter: "B" },
+  farm: { name: "Farming",     color: "#f0d75a", letter: "F" },
+};
+// Terrain per cell in G.terrain: "" open ground, "mtn" mountain, "water" river, "road", "rbridge" road bridge over river.
+// Track on a river needs a bridge, track through a mountain needs a rock cut (extra cost, times the scale cost).
+const TERRAIN_NAME = { mtn: "mountain", water: "river", road: "road", rbridge: "road bridge" };
+const BRIDGE_EXTRA = 10, CUT_EXTRA = 8;
+const TOOLS = ["straight", "curve", "switchR", "switchL", "cross", "tree", "house", "station",
+  "zone:res", "zone:biz", "zone:farm", "zone:none", "erase"];
+const zoneOf = t => t.startsWith("zone:") ? t.slice(5) : null;
+const LANDSCAPES = [
+  { id: "random", name: "Random landscape", note: "Mountains, a river and a road, different every game" },
+  { id: "flat", name: "Flat table", note: "Bare green table, build anything anywhere" },
+];
 
 // ---------- State ----------
-let G = null;          // saved game: {platform, scale, cols, rows, cash, grid:[{t, r, st}|null]}
+let G = null;          // saved game: {platform, scale, cols, rows, cash, grid:[{t, r, st, p}|null], terrain:[""|"mtn"|...], zones:[null|"res"|"biz"|"farm"], seed}
 let tool = "straight";
 let mode = "build";
 let train = null;      // {cur:{cx,cy,a,b,t}, dist, trail:[{x,y,d,s}], running, stopped}
@@ -124,14 +151,36 @@ const cv = document.getElementById("cv"), ctx = cv.getContext("2d");
 let cell = 40, ox = 0, oy = 0, dpr = 1;
 
 const $ = id => document.getElementById(id);
-function save() { try { localStorage.setItem("ttrr_save", JSON.stringify(G)); } catch (e) {} }
-function load() { try { return JSON.parse(localStorage.getItem("ttrr_save")); } catch (e) { return null; } }
+// Same file runs at the release link (/) and the dev link (/dev/). They share one
+// website origin, so the dev build uses its own save key and can't touch release saves.
+const IS_DEV = location.pathname.includes("/dev/");
+const SAVE_KEY = IS_DEV ? "ttrr_dev_save" : "ttrr_save";
+if (IS_DEV) {
+  document.title = "DEV - " + document.title;
+  addEventListener("DOMContentLoaded", () => {
+    const b = document.createElement("div");
+    b.textContent = "DEV";
+    b.style.cssText = "position:fixed;right:6px;bottom:calc(6px + env(safe-area-inset-bottom));z-index:999;" +
+      "background:#c0392b;color:#fff;font:700 11px system-ui;padding:2px 6px;border-radius:4px;pointer-events:none;opacity:.85";
+    document.body.appendChild(b);
+  });
+}
+function save() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(G)); } catch (e) {} if (view3d && use3d) view3d.rebuild(); }
+function load() {
+  try {
+    const g = JSON.parse(localStorage.getItem(SAVE_KEY)); if (!g) return null;
+    const n = g.cols * g.rows; // older saves have no terrain or zones
+    if (!g.terrain) g.terrain = new Array(n).fill("");
+    if (!g.zones) g.zones = new Array(n).fill(null);
+    return g;
+  } catch (e) { return null; }
+}
 const scale = () => SCALES.find(s => s.id === G.scale);
 const priceOf = t => (PIECES[t] ? PIECES[t].price * scale().cost : SCENERY[t].price * scale().cost);
 const at = (x, y) => (x < 0 || y < 0 || x >= G.cols || y >= G.rows) ? null : G.grid[y * G.cols + x];
 
 // ---------- Menu ----------
-let pickP = PLATFORMS[0].id, pickS = SCALES[0].id;
+let pickP = PLATFORMS[0].id, pickS = SCALES[0].id, pickL = LANDSCAPES[0].id;
 function buildMenu() {
   const mk = (list, host, get, set) => list.forEach(o => {
     const b = document.createElement("button");
@@ -142,15 +191,59 @@ function buildMenu() {
   });
   mk(PLATFORMS, $("platforms"), () => pickP, v => pickP = v);
   mk(SCALES, $("scales"), () => pickS, v => pickS = v);
+  mk(LANDSCAPES, $("landscapes"), () => pickL, v => pickL = v);
   if (load()) $("contBtn").style.display = "block";
 }
 $("startBtn").onclick = () => {
   const p = PLATFORMS.find(x => x.id === pickP), s = SCALES.find(x => x.id === pickS);
   let cols = Math.floor(p.w * 12 / s.inch), rows = Math.floor(p.h * 12 / s.inch);
   if (innerHeight > innerWidth) [cols, rows] = [rows, cols]; // portrait phone: stand the table on end
-  G = { platform: p.id, scale: s.id, cols, rows, cash: s.startCash, grid: new Array(cols * rows).fill(null) };
+  const seed = (Math.random() * 2 ** 31) | 0;
+  G = { platform: p.id, scale: s.id, cols, rows, cash: s.startCash, grid: new Array(cols * rows).fill(null),
+    terrain: pickL === "random" ? genTerrain(cols, rows, seed) : new Array(cols * rows).fill(""),
+    zones: new Array(cols * rows).fill(null), seed };
   save(); startGame();
 };
+
+// ---------- Random landscape ----------
+function mulberry32(a) { return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a);
+  t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+function genTerrain(cols, rows, seed) {
+  const rnd = mulberry32(seed), ri = n => Math.floor(rnd() * n);
+  const T = new Array(cols * rows).fill(""), id = (x, y) => y * cols + x;
+  const across = cols < rows; // true: the short side is horizontal
+  // Work in (u, v) where u runs along the long side, v across the short side.
+  const L = across ? rows : cols, Sh = across ? cols : rows;
+  const set = (u, v, t) => { const i = across ? id(v, u) : id(u, v); T[i] = t; };
+  const get = (u, v) => T[across ? id(v, u) : id(u, v)];
+  // River: crosses the short way so it doesn't cut the table into two thin strips. Meanders a little.
+  let u = Math.floor(L * (0.3 + rnd() * 0.4));
+  for (let v = 0; v < Sh; v++) {
+    set(u, v, "water");
+    if (v < Sh - 1 && rnd() < 0.35) { const nu = Math.max(1, Math.min(L - 2, u + (rnd() < .5 ? -1 : 1))); if (nu !== u) { u = nu; set(u, v, "water"); } }
+  }
+  // Road: runs the long way near one edge, crossing the river on a bridge. One possible jog.
+  let v = rnd() < .5 ? 0 : Sh - 1; const jogAt = rnd() < .5 ? 1 + ri(L - 2) : -1;
+  for (let k = 0; k < L; k++) {
+    if (k === jogAt) { const nv = v === 0 || v === Sh - 1 ? (v === 0 ? 1 : Sh - 2) : v; if (nv !== v) { set(k, v, get(k, v) === "water" ? "rbridge" : "road"); v = nv; } }
+    set(k, v, get(k, v) === "water" ? "rbridge" : "road");
+  }
+  // Mountains: a few blobs on open ground, sized to the table.
+  const area = cols * rows, count = Math.max(1, Math.round(area / 50));
+  for (let m = 0; m < count; m++) {
+    let x, y, tries = 0;
+    do { x = ri(cols); y = ri(rows); } while (T[id(x, y)] !== "" && ++tries < 50);
+    if (T[id(x, y)] !== "") continue;
+    const size = 2 + ri(Math.max(2, Math.min(7, Math.round(area / 30))));
+    const blob = [[x, y]]; T[id(x, y)] = "mtn";
+    for (let n = 1, guard = 0; n < size && guard < 100; guard++) {
+      const [bx, by] = blob[ri(blob.length)], d = ri(4), nx = bx + DX[d], ny = by + DY[d];
+      if (nx < 0 || ny < 0 || nx >= cols || ny >= rows || T[id(nx, ny)] !== "") continue;
+      T[id(nx, ny)] = "mtn"; blob.push([nx, ny]); n++;
+    }
+  }
+  return T;
+}
 $("contBtn").onclick = () => { G = load(); startGame(); };
 $("menuBtn").onclick = () => { train = null; $("game").style.display = "none"; $("menu").style.display = "flex"; $("contBtn").style.display = "block"; };
 
@@ -195,7 +288,7 @@ addEventListener("resize", () => { resize(); });
 
 // ---------- Drawing ----------
 const C = { ballast: "#8d8478", tie: "#5b3b22", rail: "#c9c9c9", center: "#9a9a9a" };
-function drawTrack(g, tile, s, dim) {
+function drawTrack(g, tile, s, dim, under) {
   const sc = G ? G.scale : "O";
   const gauge = s * (sc === "O" ? 0.15 : 0.11);
   const ps = tilePaths(tile);
@@ -206,6 +299,8 @@ function drawTrack(g, tile, s, dim) {
     const n = 14, pts = [];
     for (let k = 0; k <= n; k++) pts.push(pathPt(a, b, k / n, s));
     g.globalAlpha = dim ? 0.5 : 1;
+    // bridge deck over a river, or a rock cut through a mountain
+    if (under) { g.strokeStyle = under; g.lineWidth = gauge * 5; g.lineCap = "butt"; stroke(g, pts); }
     // ballast
     g.strokeStyle = C.ballast; g.lineWidth = gauge * 3.2; g.lineCap = "butt"; stroke(g, pts);
     // ties
@@ -259,6 +354,45 @@ function drawScenery(g, t, s) {
     g.fillStyle = "#5b3b22"; g.fillRect(s * .44, s * .42, s * .12, s * .22);
   }
 }
+const isRoad = t => t === "road" || t === "rbridge";
+const terAt = (x, y) => (x < 0 || y < 0 || x >= G.cols || y >= G.rows) ? null : G.terrain[y * G.cols + x];
+const hash = (x, y) => ((x * 73856093) ^ (y * 19349663)) >>> 0;
+function drawTerrain(g, ter, x, y, s) {
+  if (ter === "water" || ter === "rbridge") {
+    g.fillStyle = "#3f7fb8"; g.fillRect(0, 0, s, s);
+    g.strokeStyle = "rgba(255,255,255,.35)"; g.lineWidth = Math.max(1, s * .03);
+    for (const wy of [.3, .7]) { g.beginPath(); g.moveTo(s * .15, s * wy); g.quadraticCurveTo(s * .3, s * (wy - .08), s * .45, s * wy);
+      g.quadraticCurveTo(s * .6, s * (wy + .08), s * .75, s * wy); g.stroke(); }
+  }
+  if (ter === "mtn") {
+    g.fillStyle = "#7d6b55"; g.fillRect(0, 0, s, s);
+    const h = hash(x, y), px = .35 + (h % 30) / 100;
+    g.fillStyle = "#5e5042"; g.beginPath(); g.moveTo(s * .05, s * .92); g.lineTo(s * px, s * .12); g.lineTo(s * .95, s * .92); g.fill();
+    g.fillStyle = "#f2efe8"; g.beginPath(); g.moveTo(s * px, s * .12); g.lineTo(s * (px - .12), s * .34); g.lineTo(s * (px + .12), s * .34); g.fill();
+  }
+  if (isRoad(ter)) {
+    // road band toward each neighbouring road cell; at the table edge, run off the edge
+    const dirs = [0, 1, 2, 3].filter(d => isRoad(terAt(x + DX[d], y + DY[d])));
+    if (dirs.length === 1 && terAt(x + DX[opp(dirs[0])], y + DY[opp(dirs[0])]) === null) dirs.push(opp(dirs[0]));
+    const w = s * .5, c = s / 2;
+    g.fillStyle = ter === "rbridge" ? "#8a8a8a" : "#5d5d5d";
+    g.fillRect(c - w / 2, c - w / 2, w, w);
+    for (const d of dirs) {
+      if (d === N) g.fillRect(c - w / 2, 0, w, c); if (d === S) g.fillRect(c - w / 2, c, w, c);
+      if (d === W) g.fillRect(0, c - w / 2, c, w); if (d === E) g.fillRect(c, c - w / 2, c, w);
+    }
+    g.strokeStyle = "#e8d25a"; g.lineWidth = Math.max(1, s * .03); g.setLineDash([s * .08, s * .08]);
+    for (const d of dirs) { g.beginPath(); g.moveTo(c, c); g.lineTo(c + DX[d] * c, c + DY[d] * c); g.stroke(); }
+    g.setLineDash([]);
+  }
+}
+function drawZone(g, z, x, y, s, alpha) {
+  const Z = ZONES[z];
+  g.globalAlpha = 0.35 * alpha; g.fillStyle = Z.color; g.fillRect(x, y, s, s);
+  g.globalAlpha = alpha; g.strokeStyle = Z.color; g.lineWidth = 2; g.strokeRect(x + 2, y + 2, s - 4, s - 4);
+  if (s >= 24) { g.fillStyle = Z.color; g.font = `bold ${Math.round(s * .22)}px sans-serif`; g.textAlign = "left"; g.fillText(Z.letter, x + 5, y + s * .26); }
+  g.globalAlpha = 1;
+}
 function drawTable() {
   const g = ctx;
   g.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -272,9 +406,19 @@ function drawTable() {
     for (let y = 0; y <= G.rows; y++) { g.beginPath(); g.moveTo(ox, oy + y * cell + .5); g.lineTo(ox + G.cols * cell, oy + y * cell + .5); g.stroke(); }
   }
   for (let y = 0; y < G.rows; y++) for (let x = 0; x < G.cols; x++) {
+    const ter = G.terrain[y * G.cols + x]; if (!ter) continue;
+    g.save(); g.translate(ox + x * cell, oy + y * cell); drawTerrain(g, ter, x, y, cell); g.restore();
+  }
+  for (let y = 0; y < G.rows; y++) for (let x = 0; x < G.cols; x++) {
+    const z = G.zones[y * G.cols + x]; if (!z) continue;
+    drawZone(g, z, ox + x * cell, oy + y * cell, cell, mode === "build" ? 1 : 0.5);
+  }
+  for (let y = 0; y < G.rows; y++) for (let x = 0; x < G.cols; x++) {
     const tile = at(x, y); if (!tile) continue;
+    const ter = G.terrain[y * G.cols + x];
     g.save(); g.translate(ox + x * cell, oy + y * cell);
-    if (PIECES[tile.t]) drawTrack(g, tile, cell); else drawScenery(g, tile.t, cell);
+    if (PIECES[tile.t]) drawTrack(g, tile, cell, false, ter === "water" ? "#7a5634" : ter === "mtn" ? "#4e4236" : null);
+    else drawScenery(g, tile.t, cell);
     g.restore();
   }
 }
@@ -383,33 +527,62 @@ function trainValid() {
 }
 
 // ---------- Input ----------
-let down = null;
-cv.addEventListener("pointerdown", e => { down = { x: e.clientX, y: e.clientY }; });
-cv.addEventListener("pointerup", e => {
-  if (!down || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 12) { down = null; return; }
-  down = null;
+let down = null, painting = false;
+function cellAt(e) {
   const r = cv.getBoundingClientRect();
   const x = Math.floor((e.clientX - r.left - ox) / cell), y = Math.floor((e.clientY - r.top - oy) / cell);
-  if (x < 0 || y < 0 || x >= G.cols || y >= G.rows) return;
-  tap(x, y);
+  return (x < 0 || y < 0 || x >= G.cols || y >= G.rows) ? null : [x, y];
+}
+// Zone tools paint: press and drag across squares to mark them.
+cv.addEventListener("pointerdown", e => {
+  down = { x: e.clientX, y: e.clientY };
+  if (mode === "build" && zoneOf(tool)) { painting = true; cv.setPointerCapture(e.pointerId); const c = cellAt(e); if (c) paintZone(...c); }
 });
+cv.addEventListener("pointermove", e => { if (painting) { const c = cellAt(e); if (c) paintZone(...c); } });
+cv.addEventListener("pointercancel", () => { if (painting) save(); painting = false; down = null; });
+cv.addEventListener("pointerup", e => {
+  if (painting) { painting = false; down = null; save(); return; }
+  if (!down || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 12) { down = null; return; }
+  down = null;
+  const c = cellAt(e); if (c) tap(...c);
+});
+function paintZone(x, y) {
+  const i = y * G.cols + x, z = zoneOf(tool), cur = G.grid[i], ter = G.terrain[i];
+  if (z === "none") { G.zones[i] = null; return; }
+  if (ter) { flash(`Can't zone the ${TERRAIN_NAME[ter]}`); return; }
+  if (cur && PIECES[cur.t]) { flash("Can't zone over track"); return; }
+  G.zones[i] = z;
+}
 function tap(x, y) {
-  const i = y * G.cols + x, cur = G.grid[i];
+  const i = y * G.cols + x, cur = G.grid[i], ter = G.terrain[i];
   if (mode === "run") {
     if (cur && PIECES[cur.t] && PIECES[cur.t].sw) { cur.st = 1 - (cur.st || 0); save(); return; }
     if (cur && PIECES[cur.t]) { placeTrain(x, y); updateRunBar(); flash("All aboard! Tap a switch to throw it."); }
     else if (!train) flash("Tap a piece of track to place the train");
     return;
   }
+  const paid = t => t.p != null ? t.p : priceOf(t.t); // older saves didn't record what was paid
   if (tool === "erase") {
-    if (cur) { G.cash += Math.floor(priceOf(cur.t) / 2); G.grid[i] = null; save(); updateCash(); }
+    if (cur) { G.cash += Math.floor(paid(cur) / 2); G.grid[i] = null; save(); updateCash(); }
+    else if (G.zones[i]) { G.zones[i] = null; save(); }
     return;
   }
   if (cur && cur.t === tool) { cur.r = (cur.r + 1) % 4; save(); return; } // tap same piece again = rotate
-  const price = priceOf(tool) - (cur ? Math.floor(priceOf(cur.t) / 2) : 0);
+  // terrain rules: scenery only on open ground; track can cross a road, bridge a river or cut through a mountain
+  let extra = 0;
+  if (SCENERY[tool] && ter) { flash(`Can't build on the ${TERRAIN_NAME[ter]}`); return; }
+  if (PIECES[tool]) {
+    if (ter === "rbridge") { flash("Can't lay track on the road bridge"); return; }
+    if (ter === "water") extra = BRIDGE_EXTRA * scale().cost;
+    if (ter === "mtn") extra = CUT_EXTRA * scale().cost;
+  }
+  const total = priceOf(tool) + extra;
+  const price = total - (cur ? Math.floor(paid(cur) / 2) : 0);
   if (G.cash < price) { flash("Not enough money. Run the train to earn more."); return; }
   G.cash -= price;
-  G.grid[i] = { t: tool, r: cur && PIECES[cur.t] && PIECES[tool] ? cur.r : bestRot(x, y, tool), st: 0 };
+  G.grid[i] = { t: tool, r: cur && PIECES[cur.t] && PIECES[tool] ? cur.r : bestRot(x, y, tool), st: 0, p: total };
+  if (PIECES[tool]) G.zones[i] = null; // track clears the zone under it
+  if (extra) flash(`${ter === "water" ? "Bridge" : "Rock cut"}: +$${extra}`);
   save(); updateCash();
 }
 // pick the rotation that connects to the most neighbouring track
@@ -435,11 +608,16 @@ function buildTools() {
     const c = document.createElement("canvas"); c.width = c.height = 80; const g = c.getContext("2d");
     if (PIECES[t]) { g.fillStyle = "#4f7a3a"; g.fillRect(0, 0, 80, 80); drawTrack(g, { t, r: 0, st: 0 }, 80); }
     else if (SCENERY[t]) { g.fillStyle = "#4f7a3a"; g.fillRect(0, 0, 80, 80); drawScenery(g, t, 80); }
+    else if (zoneOf(t) && zoneOf(t) !== "none") { g.fillStyle = "#4f7a3a"; g.fillRect(0, 0, 80, 80); drawZone(g, zoneOf(t), 6, 6, 68, 1);
+      g.fillStyle = ZONES[zoneOf(t)].color; g.font = "bold 36px sans-serif"; g.textAlign = "center"; g.fillText(ZONES[zoneOf(t)].letter, 40, 54); }
+    else if (t === "zone:none") { g.fillStyle = "#4f7a3a"; g.fillRect(0, 0, 80, 80); g.strokeStyle = "#ddd"; g.lineWidth = 3;
+      g.setLineDash([8, 6]); g.strokeRect(10, 10, 60, 60); g.setLineDash([]); g.beginPath(); g.moveTo(18, 18); g.lineTo(62, 62); g.stroke(); }
     else { g.font = "48px sans-serif"; g.textAlign = "center"; g.fillText("🗑", 40, 58); }
-    const name = PIECES[t] ? PIECES[t].name : SCENERY[t] ? SCENERY[t].name : "Remove";
-    const price = t === "erase" ? "½ back" : "$" + priceOf(t);
+    const z = zoneOf(t);
+    const name = PIECES[t] ? PIECES[t].name : SCENERY[t] ? SCENERY[t].name : z ? (z === "none" ? "Unzone" : ZONES[z].name) : "Remove";
+    const price = t === "erase" ? "½ back" : z ? "free" : "$" + priceOf(t);
     b.appendChild(c); b.insertAdjacentHTML("beforeend", `<span>${name}</span><span class="price">${price}</span>`);
-    b.onclick = () => { tool = t; buildTools(); flash(t === "erase" ? "Tap a square to remove it" : "Tap to place. Tap it again to rotate."); };
+    b.onclick = () => { tool = t; buildTools(); flash(t === "erase" ? "Tap a square to remove it" : zoneOf(t) ? "Tap or drag across squares to mark them" : "Tap to place. Tap it again to rotate."); };
     host.appendChild(b);
   }
 }
@@ -455,7 +633,7 @@ function setMode(m) {
     if (train) train.running = true;
     flash(train ? "Tap a switch to throw it" : "Tap a piece of track to place the train");
   } else if (train) train.running = false;
-  updateRunBar(); resize();
+  updateRunBar(); resize(); if (view3d) view3d.setMode();
 }
 $("buildBtn").onclick = () => setMode("build");
 $("runBtn").onclick = () => setMode("run");
@@ -468,6 +646,7 @@ function startGame() {
   const p = PLATFORMS.find(x => x.id === G.platform), s = scale();
   $("info").textContent = `${s.name} · ${p.name}`;
   train = null; tool = "straight"; buildTools(); updateCash(); setMode("build");
+  if (use3d) show3d(true); else if (view3d) view3d.rebuild();
   flash("Tap a square to lay track");
 }
 
@@ -482,10 +661,33 @@ function frame(now) {
     }
     if (train) train.smoke = train.smoke.filter(p => (p.r += dt * .15, p.a -= dt * .5, p.a > 0));
     pops = pops.filter(p => (p.life -= dt * .6) > 0);
-    drawTable(); drawTrain(); drawPops();
+    if (use3d && view3d) view3d.frame(); else { drawTable(); drawTrain(); drawPops(); }
   }
   requestAnimationFrame(frame);
 }
+// ---------- 3D view ----------
+// Three.js loads only when the player first picks 3D, so the 2D game stays light.
+let view3d = null, use3d = false, loading3d = false;
+try { use3d = localStorage.getItem("ttrr_view") === "3d"; } catch (e) {}
+async function show3d(on) {
+  if (on && !view3d) {
+    if (loading3d) return; loading3d = true; flash("Loading 3D…");
+    try { view3d = (await import("./view3d.js")).create($("v3")); }
+    catch (e) { loading3d = false; use3d = false; flash("3D couldn't load. Staying in 2D."); console.error(e); return; }
+    loading3d = false;
+  }
+  use3d = on;
+  try { localStorage.setItem("ttrr_view", on ? "3d" : "2d"); } catch (e) {}
+  $("v3").style.display = on ? "block" : "none"; cv.style.display = on ? "none" : "block";
+  $("viewBtn").textContent = on ? "2D" : "3D";
+  $("cabBtn").style.display = on ? "" : "none";
+  if (on) { view3d.rebuild(); flash("Drag to turn, pinch to zoom, tap to build"); }
+  else if (view3d) view3d.setCab(false);
+}
+$("viewBtn").onclick = () => show3d(!use3d);
+$("cabBtn").onclick = () => { if (view3d && !view3d.setCab(!view3d.cab)) flash("Place the train first"); };
+$("menuBtn").addEventListener("click", () => { if (view3d) view3d.setCab(false); });
+
 buildMenu(); resize(); requestAnimationFrame(frame);
 </script>
 </body>
