@@ -3,7 +3,10 @@
 Release = root `index.html`. Dev = `dev/index.html`. See `RELEASING.md`.
 
 ## Dev (unreleased)
-- Nothing yet.
+- HO scale only. O gauge is gone from the menu. An old O layout still loads: same squares and pieces, now drawn and priced as HO (a one-time message says so). Board sizes unchanged.
+- Sections: every layout is a section. Yellow marks on the table edge are the connection points (middle square or two of each edge).
+- 🧩 Join screen: copy or send your section's share code (plain text, works by text message), paste a friend's, and put theirs left, right, above or below yours (Turn rotates it). Green dot = track lines up across the seam, red X = track ends at the seam.
+- Make a 2nd section (test alone: keeps this one in the "theirs" slot, starts a blank one) and Work on theirs (swap which one you build on).
 
 ## v4 — 2026-12-14
 - Starting a new layout while one is saved now asks first, since it deletes the saved one. (Menu by itself never deleted it: Continue saved layout brings it back.)
