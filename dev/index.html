@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <title>Tabletop Railroad</title>
-<meta name="claude:search" content="A model railroad building game for phones and desktop. Pick a table size and O gauge or HO scale, lay straight, curve, switch and crossing track on a grid, add houses, trees and stations, then run a steam train around the layout. A tabletop train-set sandbox in the style of a city-builder.">
+<meta name="claude:search" content="A model railroad building game for phones and desktop. Pick a table size, lay HO scale straight, curve, switch and crossing track on a grid, add houses, trees and stations, then run a steam train around the layout. Share a section by code and join it to a friend's. A tabletop train-set sandbox in the style of a city-builder.">
 <style>
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   html, body { margin: 0; height: 100%; background: #2b2420; color: #f3ead8;
@@ -52,6 +52,17 @@
   .tool .price { opacity: .7; }
   #runbar { display: none; gap: 8px; align-items: center; font-size: 14px; }
   #runbar input { flex: 1; }
+  #join { position: fixed; inset: 0; display: none; flex-direction: column; background: #2b2420; z-index: 50; }
+  #join .jtop { display: flex; align-items: center; gap: 8px; padding: calc(6px + env(safe-area-inset-top)) 10px 6px; background: #1e1916; }
+  #join .jtop b { font-size: 16px; }
+  #jstatus { flex: 1; font-size: 13px; opacity: .9; }
+  #jwrap { flex: 1; position: relative; }
+  #jbar { background: #1e1916; padding: 6px 6px calc(6px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 6px; }
+  #jbar .row { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; font-size: 13px; }
+  #join button { background: #3a302a; color: inherit; border: 1px solid #5a4a3c; border-radius: 8px; padding: 7px 10px; font-size: 14px; }
+  #join button.on { background: #f0b44c; color: #2b2420; }
+  #jcode { width: 100%; height: 54px; border-radius: 8px; border: 1px solid #5a4a3c; background: #2b2420; color: inherit;
+    font: 12px ui-monospace, monospace; padding: 6px; user-select: text; -webkit-user-select: text; touch-action: auto; resize: none; }
 </style>
 <script type="importmap">
 { "imports": {
@@ -64,10 +75,9 @@
 
 <div id="menu">
   <h1>🚂 Tabletop Railroad</h1>
-  <p class="sub">Pick a table, pick a scale, lay your track and run your train.</p>
+  <p class="sub">HO scale. Pick a table, lay your track and run your train.</p>
   <div class="group" id="platforms"><h2>1. Platform</h2></div>
-  <div class="group" id="scales"><h2>2. Scale</h2></div>
-  <div class="group" id="landscapes"><h2>3. Landscape</h2></div>
+  <div class="group" id="landscapes"><h2>2. Landscape</h2></div>
   <button class="big" id="startBtn">Start building</button>
   <button class="big alt" id="contBtn" style="display:none">Continue saved layout</button>
 </div>
@@ -76,6 +86,7 @@
   <div id="top">
     <span class="cash" id="cash">$0</span>
     <span class="info" id="info"></span>
+    <button id="shareBtn">🧩 Join</button>
     <button id="viewBtn">3D</button>
     <button id="menuBtn">Menu</button>
   </div>
@@ -92,19 +103,31 @@
   </div>
 </div>
 
+<div id="join">
+  <div class="jtop"><b>🧩 Join sections</b><span id="jstatus"></span><button id="jClose">Back</button></div>
+  <div id="jwrap"><canvas id="jcv"></canvas></div>
+  <div id="jbar">
+    <div class="row">Put theirs:
+      <button data-side="3">◀ Left</button><button data-side="0">▲ Top</button><button data-side="2">▼ Bottom</button><button data-side="1">Right ▶</button>
+      <button id="jRot">⟳ Turn theirs</button></div>
+    <div class="row">
+      <button id="jCopy">📋 Copy my code</button><button id="jSend" style="display:none">📤 Send my code</button>
+      <button id="jPaste">📥 Paste their code</button><button id="jSwap">🔁 Work on theirs</button><button id="jNew">➕ Make a 2nd section</button></div>
+    <textarea id="jcode" placeholder="Paste their share code here (or copy yours from here)" spellcheck="false" autocomplete="off"></textarea>
+  </div>
+</div>
+
 <script>
 "use strict";
 // ---------- Data ----------
-// Guess: one grid square = one track section. O gauge squares are 12", HO squares are 8".
-// That's an abstraction (real O curves are much bigger), but it keeps the trade-off: HO fits more railroad on the same table.
+// HO scale only (O gauge dropped 2026-12-18). One grid square = one 8" track section.
 const PLATFORMS = [
   { id: "4x8", name: "4 × 8 ft sheet of plywood", note: "The classic starter layout", w: 8, h: 4 },
   { id: "5x9", name: "5 × 9 ft ping-pong table", note: "Every basement had one", w: 9, h: 5 },
   { id: "6x12", name: "6 × 12 ft basement layout", note: "Room for a real empire", w: 12, h: 6 },
 ];
 const SCALES = [
-  { id: "O", name: "O gauge", note: "Big three-rail trains. Fewer squares, heavier price tag.", inch: 12, cost: 2, startCash: 600 },
-  { id: "HO", name: "HO scale", note: "Smaller two-rail trains. More track fits on the table.", inch: 8, cost: 1, startCash: 400 },
+  { id: "HO", name: "HO scale", note: "Two-rail trains, 8\" track squares.", inch: 8, cost: 1, startCash: 400 },
 ];
 const N = 0, E = 1, S = 2, W = 3;
 const DX = [0, 1, 0, -1], DY = [-1, 0, 1, 0];
@@ -172,6 +195,9 @@ function load() {
     const n = g.cols * g.rows; // older saves have no terrain or zones
     if (!g.terrain) g.terrain = new Array(n).fill("");
     if (!g.zones) g.zones = new Array(n).fill(null);
+    // O gauge was dropped. An old O layout keeps its squares and pieces as they are, and is now HO.
+    // (Its grid stays the smaller O size; a new HO table of the same size has more squares.)
+    if (g.scale !== "HO") { g.scale = "HO"; g.fromO = true; }
     return g;
   } catch (e) { return null; }
 }
@@ -180,7 +206,7 @@ const priceOf = t => (PIECES[t] ? PIECES[t].price * scale().cost : SCENERY[t].pr
 const at = (x, y) => (x < 0 || y < 0 || x >= G.cols || y >= G.rows) ? null : G.grid[y * G.cols + x];
 
 // ---------- Menu ----------
-let pickP = PLATFORMS[0].id, pickS = SCALES[0].id, pickL = LANDSCAPES[0].id;
+let pickP = PLATFORMS[0].id, pickS = "HO", pickL = LANDSCAPES[0].id;
 function buildMenu() {
   const mk = (list, host, get, set) => list.forEach(o => {
     const b = document.createElement("button");
@@ -190,7 +216,6 @@ function buildMenu() {
     host.appendChild(b);
   });
   mk(PLATFORMS, $("platforms"), () => pickP, v => pickP = v);
-  mk(SCALES, $("scales"), () => pickS, v => pickS = v);
   mk(LANDSCAPES, $("landscapes"), () => pickL, v => pickL = v);
   if (load()) $("contBtn").style.display = "block";
 }
@@ -199,8 +224,8 @@ $("startBtn").onclick = () => {
   // Menu itself keeps the layout (Continue brings it back). Starting a new one overwrites it, so ask first.
   const old = load();
   if (old && old.grid.some(Boolean)) {
-    const op = PLATFORMS.find(x => x.id === old.platform), os = SCALES.find(x => x.id === old.scale);
-    if (!confirm(`Start a new layout?\n\nYour saved layout (${os ? os.name : ""}, ${op ? op.name : ""}) will be deleted. Tap Cancel, then "Continue saved layout" to keep it.`)) return;
+    const op = PLATFORMS.find(x => x.id === old.platform);
+    if (!confirm(`Start a new layout?\n\nYour saved layout (${op ? op.name : ""}) will be deleted. Tap Cancel, then "Continue saved layout" to keep it.`)) return;
   }
   let cols = Math.floor(p.w * 12 / s.inch), rows = Math.floor(p.h * 12 / s.inch);
   if (innerHeight > innerWidth) [cols, rows] = [rows, cols]; // portrait phone: stand the table on end
@@ -295,8 +320,7 @@ addEventListener("resize", () => { resize(); });
 // ---------- Drawing ----------
 const C = { ballast: "#8d8478", tie: "#5b3b22", rail: "#c9c9c9", center: "#9a9a9a" };
 function drawTrack(g, tile, s, dim, under) {
-  const sc = G ? G.scale : "O";
-  const gauge = s * (sc === "O" ? 0.15 : 0.11);
+  const gauge = s * 0.11;
   const ps = tilePaths(tile);
   const order = PIECES[tile.t].sw ? [1 - (tile.st || 0), tile.st || 0] : ps.map((_, i) => i);
   for (const i of order) {
@@ -322,7 +346,6 @@ function drawTrack(g, tile, s, dim, under) {
     g.globalAlpha = dim ? 0.5 : (inactive ? 0.45 : 1);
     g.strokeStyle = C.rail; g.lineWidth = Math.max(1, s * 0.03);
     for (const off of [-gauge, gauge]) stroke(g, offset(pts, off));
-    if (sc === "O") { g.strokeStyle = C.center; stroke(g, pts); } // the third rail
     g.globalAlpha = 1;
   }
   if (PIECES[tile.t].sw) { // switch lamp at the trunk end
@@ -403,6 +426,13 @@ function drawTable() {
   const g = ctx;
   g.setTransform(dpr, 0, 0, dpr, 0, 0);
   g.fillStyle = "#2b2420"; g.fillRect(0, 0, cv.width, cv.height);
+  drawBoard(g);
+}
+// Connection points: the middle square(s) of each edge (two when the edge is even, one when odd).
+// Track that leaves a section there meets track on any other section joined to that edge.
+const midSquares = L => L % 2 ? [(L - 1) / 2] : [L / 2 - 1, L / 2];
+// Draws the board G at ox, oy with square size cell. The join screen swaps these to draw two sections.
+function drawBoard(g) {
   // table edge (wood) + grass top
   g.fillStyle = "#6b4a2e"; g.fillRect(ox - 8, oy - 8, cell * G.cols + 16, cell * G.rows + 16);
   g.fillStyle = "#4f7a3a"; g.fillRect(ox, oy, cell * G.cols, cell * G.rows);
@@ -427,6 +457,13 @@ function drawTable() {
     else drawScenery(g, tile.t, cell);
     g.restore();
   }
+  if (mode === "build") { // connection point markers on the wooden edge
+    g.fillStyle = "#f0b44c"; const k = Math.min(7, cell * .2);
+    const tri = (x, y, d) => { g.beginPath(); g.moveTo(x + DX[d] * k, y + DY[d] * k);
+      g.lineTo(x - DY[d] * k - DX[d] * 2, y + DX[d] * k - DY[d] * 2); g.lineTo(x + DY[d] * k - DX[d] * 2, y - DX[d] * k - DY[d] * 2); g.fill(); };
+    for (const c of midSquares(G.cols)) { const x = ox + (c + .5) * cell; tri(x, oy - 2, S); tri(x, oy + G.rows * cell + 2, N); }
+    for (const r of midSquares(G.rows)) { const y = oy + (r + .5) * cell; tri(ox - 2, y, E); tri(ox + G.cols * cell + 2, y, W); }
+  }
 }
 function drawTrain() {
   if (!train) return;
@@ -437,7 +474,7 @@ function drawTrain() {
     if (!p1 || !p2) continue;
     const x = (p1.x + p2.x) / 2, y = (p1.y + p2.y) / 2, ang = Math.atan2(p1.y - p2.y, p1.x - p2.x);
     g.save(); g.translate(ox + x * cell, oy + y * cell); g.rotate(ang);
-    const L = carLen * cell, Wd = cell * (G.scale === "O" ? 0.42 : 0.34);
+    const L = carLen * cell, Wd = cell * 0.34;
     g.fillStyle = "rgba(0,0,0,.3)"; g.fillRect(-L / 2 + 2, -Wd / 2 + 3, L, Wd);
     if (i === 0) {
       g.fillStyle = "#222"; g.fillRect(-L / 2, -Wd / 2, L, Wd);
@@ -666,7 +703,8 @@ function startGame() {
   $("info").textContent = `${s.name} · ${p.name}`;
   train = null; tool = "straight"; buildTools(); updateCash(); setMode("build");
   if (use3d) show3d(true); else if (view3d) view3d.rebuild();
-  flash("Tap a square to lay track");
+  if (G.fromO) { delete G.fromO; save(); flash("O gauge is gone: your layout now uses HO track"); }
+  else flash("Tap a square to lay track. Yellow marks = connection points");
 }
 
 // ---------- Loop ----------
@@ -706,6 +744,158 @@ async function show3d(on) {
 $("viewBtn").onclick = () => show3d(!use3d);
 $("cabBtn").onclick = () => { if (view3d && !view3d.setCab(!view3d.cab)) flash("Place the train first"); };
 $("menuBtn").addEventListener("click", () => { if (view3d) view3d.setCab(false); });
+
+// ---------- Sections: share codes and joining ----------
+// A layout is a section. Its share code is plain text (copy/paste or text it), so it works on iPhone Safari.
+// Format: TTRR1;<platform>;<cols>;<rows>;<3 chars per square>
+//   char 1: piece (. empty, s straight, c curve, R/L switch, x crossing, t tree, h house, S station)
+//   char 2: rotation + 4 * switch setting (0-7)
+//   char 3: terrain * 4 + zone, as a letter a-t
+const PCODE = { straight: "s", curve: "c", switchR: "R", switchL: "L", cross: "x", tree: "t", house: "h", station: "S" };
+const PDECODE = Object.fromEntries(Object.entries(PCODE).map(([k, v]) => [v, k]));
+const TER_LIST = ["", "mtn", "water", "road", "rbridge"], ZONE_LIST = [null, "res", "biz", "farm"];
+const OTHER_KEY = SAVE_KEY + "_other"; // their section (or your 2nd one), kept for the join screen
+function encodeSection(g) {
+  let body = "";
+  for (let i = 0; i < g.cols * g.rows; i++) {
+    const t = g.grid[i];
+    body += t ? PCODE[t.t] + ((t.r || 0) + 4 * (t.st || 0)) : ".0";
+    body += String.fromCharCode(97 + Math.max(0, TER_LIST.indexOf(g.terrain[i] || "")) * 4 + Math.max(0, ZONE_LIST.indexOf(g.zones[i] || null)));
+  }
+  return `TTRR1;${g.platform};${g.cols};${g.rows};${body}`;
+}
+function decodeSection(text) {
+  const m = String(text).replace(/\s+/g, "").match(/TTRR1;([\w-]+);(\d+);(\d+);([.\w]+)/);
+  if (!m) return null;
+  const cols = +m[2], rows = +m[3], body = m[4], n = cols * rows;
+  if (!cols || !rows || n > 2000 || body.length < n * 3) return null;
+  const g = { platform: m[1], scale: "HO", cols, rows, cash: 0, grid: [], terrain: [], zones: [], seed: 0 };
+  for (let i = 0; i < n; i++) {
+    const a = body[i * 3], b = +body[i * 3 + 1], c = body.charCodeAt(i * 3 + 2) - 97;
+    if (c < 0 || c > 19 || isNaN(b)) return null;
+    g.grid.push(a === "." || !PDECODE[a] ? null : { t: PDECODE[a], r: b % 4, st: PIECES[PDECODE[a]] && PIECES[PDECODE[a]].sw ? b >> 2 & 1 : 0 });
+    g.terrain.push(TER_LIST[c >> 2] || ""); g.zones.push(ZONE_LIST[c & 3]);
+  }
+  return g;
+}
+function loadOther() { try { return decodeSection(localStorage.getItem(OTHER_KEY) || ""); } catch (e) { return null; } }
+function saveOther(g) { try { if (g) localStorage.setItem(OTHER_KEY, encodeSection(g)); else localStorage.removeItem(OTHER_KEY); } catch (e) {} }
+// Turn a section a quarter turn clockwise (squares, pieces, terrain and zones).
+function rotateSection(g) {
+  const cols = g.rows, rows = g.cols, n = cols * rows;
+  const r = { ...g, cols, rows, grid: new Array(n).fill(null), terrain: new Array(n).fill(""), zones: new Array(n).fill(null) };
+  for (let y = 0; y < g.rows; y++) for (let x = 0; x < g.cols; x++) {
+    const i = y * g.cols + x, j = x * cols + (g.rows - 1 - y), t = g.grid[i];
+    r.grid[j] = t ? { ...t, r: ((t.r || 0) + 1) % 4 } : null; r.terrain[j] = g.terrain[i]; r.zones[j] = g.zones[i];
+  }
+  return r;
+}
+const hasEdge = (g, x, y, e) => {
+  if (x < 0 || y < 0 || x >= g.cols || y >= g.rows) return false;
+  const t = g.grid[y * g.cols + x];
+  return !!(t && PIECES[t.t] && tilePaths(t).some(([p, q]) => p === e || q === e));
+};
+// Place B against side `side` of A (N/E/S/W), centered along the seam.
+// Returns B's origin, and for every square along the seam whether track lines up.
+function joinLayout(A, B, side) {
+  const vert = side === E || side === W, lenA = vert ? A.rows : A.cols, lenB = vert ? B.rows : B.cols;
+  if ((lenA - lenB) % 2) return { bad: `Edges don't line up (${lenA} and ${lenB} squares). Try Turn or another side.` };
+  const off = (lenA - lenB) / 2;
+  const bx = side === E ? A.cols : side === W ? -B.cols : off, by = side === S ? A.rows : side === N ? -B.rows : off;
+  const marks = [];
+  for (let k = Math.min(0, off); k < Math.max(lenA, off + lenB); k++) {
+    const [ax, ay] = side === E ? [A.cols - 1, k] : side === W ? [0, k] : side === S ? [k, A.rows - 1] : [k, 0];
+    const [qx, qy] = side === E ? [0, k - off] : side === W ? [B.cols - 1, k - off] : side === S ? [k - off, 0] : [k - off, B.rows - 1];
+    const a = hasEdge(A, ax, ay, side), b = hasEdge(B, qx, qy, opp(side));
+    if (!a && !b) continue;
+    // seam point in A's square coordinates
+    const sx = side === E ? A.cols : side === W ? 0 : k + .5, sy = side === S ? A.rows : side === N ? 0 : k + .5;
+    marks.push({ x: sx, y: sy, ok: a && b });
+  }
+  return { bx, by, marks };
+}
+
+const jcv = $("jcv"), jctx = jcv.getContext("2d");
+let joinSide = E, joinTurns = 0, joinOther = null;
+function openJoin() {
+  joinOther = loadOther(); $("join").style.display = "flex";
+  $("jSend").style.display = navigator.share ? "" : "none";
+  $("jcode").value = "";
+  drawJoin();
+}
+function theirs() { let b = joinOther; for (let i = 0; i < joinTurns; i++) b = rotateSection(b); return b; }
+function drawJoin() {
+  document.querySelectorAll("#jbar [data-side]").forEach(b => b.classList.toggle("on", +b.dataset.side === joinSide));
+  $("jSwap").style.display = joinOther ? "" : "none";
+  const r = $("jwrap").getBoundingClientRect(), d = window.devicePixelRatio || 1;
+  jcv.width = r.width * d; jcv.height = r.height * d;
+  const g = jctx; g.setTransform(d, 0, 0, d, 0, 0); g.fillStyle = "#2b2420"; g.fillRect(0, 0, r.width, r.height);
+  const A = G, B = joinOther ? theirs() : null, J = B ? joinLayout(A, B, joinSide) : null;
+  const ok = J && !J.bad;
+  let x0 = 0, y0 = 0, x1 = A.cols, y1 = A.rows;
+  if (ok) { x0 = Math.min(0, J.bx); y0 = Math.min(0, J.by); x1 = Math.max(A.cols, J.bx + B.cols); y1 = Math.max(A.rows, J.by + B.rows); }
+  const pad = 20, s = Math.max(4, Math.floor(Math.min((r.width - pad * 2) / (x1 - x0), (r.height - pad * 2) / (y1 - y0))));
+  const px = Math.floor((r.width - s * (x1 - x0)) / 2) - x0 * s, py = Math.floor((r.height - s * (y1 - y0)) / 2) - y0 * s;
+  // drawBoard draws the global G at ox, oy, cell: swap them in for each section, then put them back.
+  const keep = [G, ox, oy, cell];
+  try {
+    cell = s; ox = px; oy = py; drawBoard(g);
+    if (ok) { G = B; ox = px + J.bx * s; oy = py + J.by * s; drawBoard(g); }
+  } finally { [G, ox, oy, cell] = keep; }
+  g.font = "bold 13px sans-serif"; g.textAlign = "left"; g.fillStyle = "rgba(255,255,255,.85)";
+  g.fillText("Yours", px + 4, py + 15);
+  if (ok) g.fillText("Theirs", px + J.bx * s + 4, py + J.by * s + 15);
+  let good = 0, badN = 0;
+  if (ok) for (const m of J.marks) {
+    const x = px + m.x * s, y = py + m.y * s, k = Math.max(5, s * .22);
+    if (m.ok) { good++; g.fillStyle = "#3ccf4e"; g.beginPath(); g.arc(x, y, k, 0, 7); g.fill(); g.strokeStyle = "#fff"; g.lineWidth = 2; g.stroke(); }
+    else { badN++; g.strokeStyle = "#ff3b30"; g.lineWidth = 4; g.beginPath(); g.moveTo(x - k, y - k); g.lineTo(x + k, y + k); g.moveTo(x + k, y - k); g.lineTo(x - k, y + k); g.stroke(); }
+  }
+  $("jstatus").textContent = !B ? "Paste their code below, or make a 2nd section to test on your own."
+    : J.bad ? J.bad
+    : !J.marks.length ? "No track crosses this seam yet."
+    : `${good} track${good === 1 ? "" : "s"} line up ✅` + (badN ? `, ${badN} don't ❌` : "");
+}
+function setOther(g, msg) { joinOther = g; joinTurns = 0; saveOther(g); drawJoin(); if (msg) flash(msg); }
+function tryPaste(text) {
+  const g = decodeSection(text);
+  if (!g) { $("jstatus").textContent = "That doesn't look like a share code. It starts with TTRR1;"; return false; }
+  setOther(g); $("jcode").value = ""; return true;
+}
+$("shareBtn").onclick = openJoin;
+$("jClose").onclick = () => { $("join").style.display = "none"; };
+document.querySelectorAll("#jbar [data-side]").forEach(b => b.onclick = () => { joinSide = +b.dataset.side; drawJoin(); });
+$("jRot").onclick = () => { if (joinOther) { joinTurns = (joinTurns + 1) % 4; drawJoin(); } };
+$("jCopy").onclick = async () => {
+  const code = encodeSection(G);
+  try { await navigator.clipboard.writeText(code); $("jstatus").textContent = "Your code is copied. Paste it in a text to them."; }
+  catch (e) { const t = $("jcode"); t.value = code; t.focus(); t.select(); $("jstatus").textContent = "Copy the code from the box below."; }
+};
+$("jSend").onclick = () => { navigator.share({ text: encodeSection(G) }).catch(() => {}); };
+$("jPaste").onclick = async () => {
+  const t = $("jcode");
+  if (t.value.trim()) { tryPaste(t.value); return; }
+  try { const txt = await navigator.clipboard.readText(); if (txt) { tryPaste(txt); return; } } catch (e) {}
+  t.focus(); $("jstatus").textContent = "Paste their code in the box below.";
+};
+$("jcode").addEventListener("input", e => { if (/TTRR1;/.test(e.target.value)) tryPaste(e.target.value); });
+// Work on theirs: their section becomes the one you build on, yours moves to the "theirs" slot. Your money stays.
+$("jSwap").onclick = () => {
+  if (!joinOther) return;
+  const mine = G, t = theirs();
+  G = { ...t, cash: mine.cash, seed: 0 }; save(); setOther(mine);
+  startGame(); $("join").style.display = "flex"; drawJoin(); flash("Now building the other section");
+};
+// Testing alone: keep this section in the "theirs" slot and start a blank flat one of the same table size.
+$("jNew").onclick = () => {
+  if (joinOther && !confirm("Replace the section in the \"theirs\" slot with this one?")) return;
+  const mine = G, n = mine.cols * mine.rows;
+  setOther(mine);
+  G = { platform: mine.platform, scale: "HO", cols: mine.cols, rows: mine.rows, cash: mine.cash,
+    grid: new Array(n).fill(null), terrain: new Array(n).fill(""), zones: new Array(n).fill(null), seed: 0 };
+  save(); startGame(); $("join").style.display = "none"; flash("New blank section. Tap 🧩 Join to see both.");
+};
+addEventListener("resize", () => { if ($("join").style.display === "flex") drawJoin(); });
 
 buildMenu(); resize(); requestAnimationFrame(frame);
 </script>
