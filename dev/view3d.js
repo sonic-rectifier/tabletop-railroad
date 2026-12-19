@@ -72,7 +72,7 @@ export function create(host) {
   // ---------- static scene: table, terrain, track, scenery ----------
   function rebuild() {
     scene.remove(world); world = new THREE.Group(); buildOnly = new THREE.Group(); world.add(buildOnly);
-    const W = G.cols, H = G.rows, O = G.scale === "O";
+    const W = G.cols, H = G.rows;
     // table, legs, floor
     world.add(box(W + .3, .3, H + .3, COL.wood, W / 2, -.151, H / 2));
     const top = new THREE.Mesh(new THREE.PlaneGeometry(W, H), mat(COL.grass));
@@ -89,7 +89,7 @@ export function create(host) {
     buildOnly.add(new THREE.LineSegments(gg, new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: .15 })));
 
     const ballast = [], ties = [], rails = [], dimRails = [], center = [], deck = [];
-    const gauge = O ? .15 : .11, railY = .045;
+    const gauge = .11, railY = .045;
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
       const i = y * W + x, ter = G.terrain ? G.terrain[i] : "", tile = G.grid[i], z = G.zones ? G.zones[i] : null;
       const cx = x + .5, cz = y + .5;
@@ -134,7 +134,6 @@ export function create(host) {
           }
           const dim = sw && k !== active;
           for (const off of [-gauge, gauge]) segs(dim ? dimRails : rails, offset(pts, off), x, y, railY + lift, .022, .03);
-          if (O) segs(center, pts, x, y, railY + lift, .018, .026); // the third rail
         });
         if (lift) for (const s of [-.35, .35]) world.add(box(.12, .3, .12, COL.platform, cx + s, -.12, cz + s, false));
         if (sw) { // switch stand with a lamp: green = straight, amber = diverging
@@ -187,7 +186,7 @@ export function create(host) {
 
   // ---------- train ----------
   function makeTrain() {
-    const O = G.scale === "O", w = O ? .42 : .34, L = .72, grp = new THREE.Group(), cars = [];
+    const w = .34, L = .72, grp = new THREE.Group(), cars = [];
     const eng = new THREE.Group();
     const boiler = new THREE.Mesh(new THREE.CylinderGeometry(w * .42, w * .42, L * .7, 10), mat(COL.engine));
     boiler.rotation.z = Math.PI / 2; boiler.position.set(L * .12, .2, 0); boiler.castShadow = true; eng.add(boiler);

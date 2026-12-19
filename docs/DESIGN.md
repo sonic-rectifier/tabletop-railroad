@@ -4,13 +4,13 @@
 A city-builder style sandbox for model railroads, made to share with family by link for free.
 
 ## v1 decisions (guesses, open to change)
-- One grid square = one track section: 12" in O gauge, 8" in HO. Real O curves are far wider; this is simplified so HO fits about twice the track on the same table.
+- One grid square = one 8" HO track section. (O gauge, 12" squares, was dropped in dev on 2026-12-18.)
 - Tables: 4×8, 5×9, 6×12 ft. On a portrait phone the table is stood on end.
 - Pieces: straight, curve (90° in one square), switch right, switch left, crossing. Scenery: tree, house, station.
-- Money: start $600 (O) / $400 (HO); O pieces cost double. Train earns $1 per square, stations pay $5 + $2 per house within 2 squares (4 s cooldown per station).
-- One steam engine with 4 cars. O drawn with a center third rail, HO with two rails.
+- Money: start $400. Train earns $1 per square, stations pay $5 + $2 per house within 2 squares (4 s cooldown per station).
+- One steam engine with 4 cars, two-rail HO.
 - Save: browser localStorage only (key `ttrr_save`). No sync between devices.
-- Branding: "O gauge" only, no manufacturer names or logos.
+- No manufacturer names or logos.
 
 ## How the train works
 Each track piece is a list of paths between cell edges (N/E/S/W), rotated by 0–3 quarter turns. The engine is a cursor (cell, entry edge, exit edge, progress). At a cell boundary it looks up the next piece's exit for its entry edge; a switch entered from the trunk follows its current setting, from a branch it trails through to the trunk. No exit = end of track. Cars follow a recorded trail of engine positions. Reverse flips that trail.
@@ -38,3 +38,13 @@ Zones are free and have no effect on money yet.
 - Bridges: deck and piers under track on river squares. Rock cut: mountain squares with track show a flat rock bed instead of the peak.
 - Cab view: camera rides the front of the engine (run mode).
 - Custom models (Blender .glb, CC0 packs) can replace the box models later with GLTFLoader; not needed yet.
+
+## HO only and sections (dev, 2026-12-18)
+Idea: like adding sections to a basement layout as kids. Each player builds sections and they join them together, swapping by turns.
+- HO only. Old saves with `scale: "O"` load as HO with grid and pieces unchanged (the grid stays the smaller O size).
+- Every layout is a section. Connection points = middle square(s) of each edge: two when the edge length is even, one when odd. 4x8 is 12x6 squares, 5x9 is 13x7, 6x12 is 18x9.
+- Joining centers the two edges. It only works if the edge lengths differ by an even number (12 with 6, 13 with 7, not 12 with 9 or 13).
+- The seam check looks at every square along the seam, not only the connection points: track that reaches the seam on both sides = lines up, on one side only = doesn't.
+- Share code (copy/paste text): `TTRR1;<platform>;<cols>;<rows>;` then 3 characters per square: piece (`.` empty, `s c R L x t h S`), rotation + 4 x switch setting, and a letter `a`-`t` = terrain x 4 + zone. Whitespace is ignored so a wrapped text message still pastes. Money and what was paid are not shared.
+- The other section is kept under `<save key>_other` as a share code.
+- Not yet: the train can't run across a joined seam; joined layouts aren't one big layout; builder workers (design phase, then little workers build it) are a later idea.
